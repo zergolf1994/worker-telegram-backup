@@ -1,0 +1,126 @@
+"use strict";
+(() => {
+  const loading = byId("worker-loading"), setup = byId("worker-setup"), library = byId("library");
+  const form = byId("worker-form"), login = byId("setup-login"), path = byId("setup-path");
+  const title = byId("worker-title"), lead = byId("setup-lead"), error = byId("worker-error");
+  const open = byId("worker-open"), back = byId("worker-back"), save = byId("worker-save");
+  const id = byId("setting-id"), hash = byId("setting-hash"), phone = byId("setting-phone"), clear = byId("clear-phone");
+  const fields = { partSizeMB: "setting-size", downloadThreads: "setting-threads", parallelParts: "setting-parallel", maxThreads: "setting-max" };
+  let config, first = true, editing = false;
+
+  function screen(step) {
+    library.hidden = byId("mode").hidden = open.hidden = step !== 3;
+    setup.hidden = step === 3;
+    login.hidden = step !== 2;
+    form.hidden = step !== 1;
+    loading.hidden = true;
+    path.hidden = !first;
+    [...path.children].forEach((el, i) => {
+      el.classList.toggle("complete", i + 1 < step);
+      if (i + 1 === step) el.setAttribute("aria-current", "step");
+      else el.removeAttribute("aria-current");
+    });
+    byId("setup-phone").hidden = byId("add-phone").hidden = !config.hasPhone;
+    window.scrollTo(0, 0);
+  }
+  function edit() {
+    editing = true;
+    screen(1);
+    form.reset();
+    error.hidden = true;
+    phone.disabled = false;
+    back.hidden = !config.ready;
+    title.textContent = "ตั้งค่า Worker";
+    lead.textContent = first ? "ใส่ข้อมูลแอป Telegram แล้วบันทึกก่อนเข้าสู่ระบบ" :
+      "ค่าใหม่จะมีผลกับงานถัดไป บัญชีที่บันทึกไว้จะเชื่อมต่อใหม่อัตโนมัติ";
+    save.textContent = first ? "บันทึกและดำเนินการต่อ" : "บันทึกการตั้งค่า";
+    id.required = hash.required = !config.hasApp && config.mode === "telegram";
+    byId("app-saved").hidden = !config.hasApp;
+    id.placeholder = config.hasApp ? "ใช้ API ID เดิม" : "เช่น 12345678";
+    hash.placeholder = config.hasApp ? "ใช้ API Hash เดิม" : "ตัวเลขและตัวอักษร 32 ตัว";
+    phone.placeholder = config.hasPhone ? "ใช้เบอร์ที่บันทึกไว้" : "+66812345678";
+    byId("phone-info").textContent = config.hasPhone ? "กรอกเบอร์ใหม่เพื่อเปลี่ยน หรือเว้นว่างเพื่อใช้เบอร์เดิม" : "ใส่รหัสประเทศด้วย เว้นว่างได้หากใช้ QR";
+    byId("clear-phone-label").hidden = !config.hasPhone;
+    for (const [key, element] of Object.entries(fields)) byId(element).value = config[key];
+  }
+  clear.onchange = () => {
+    phone.disabled = clear.checked;
+    if (clear.checked) phone.value = "";
+  };
+  async function next(authenticated = false) {
+    editing = false;
+    if (!config.ready) return edit();
+    if (config.mode === "telegram" && !authenticated) {
+      const accounts = await api("/api/accounts");
+      first = accounts.accounts.length === 0;
+      if (first) {
+        screen(2);
+        title.textContent = "เข้าสู่ระบบ Telegram";
+        lead.textContent = config.hasPhone ? "เลือกสแกน QR หรือขอรหัสสำหรับเบอร์โทรที่บันทึกไว้" :
+          "สแกน QR ด้วยแอป Telegram บนมือถือเพื่อเพิ่มบัญชีแรก";
+        return;
+      }
+    }
+    first = false;
+    screen(3);
+    await refresh();
+    if (authenticated && state.mode === "telegram") byId("manage-accounts").click();
+  }
+  function failure(e) {
+    if (editing) {
+      error.textContent = e.message;
+      error.hidden = false;
+    } else {
+      loading.hidden = false;
+      loading.textContent = e.message + " · กรุณาโหลดหน้าใหม่";
+    }
+  }
+  async function load() {
+    config = await api("/api/config");
+    await next();
+  }
+  document.addEventListener("telegram-signed-in", () => {
+    if (!login.hidden) next(true).catch(failure);
+  });
+  byId("setup-edit").onclick = edit;
+  open.onclick = async () => {
+    if (!byId("queue").hidden || state.remoteBusy || busy.size) return notice("รอให้งานเสร็จก่อนแก้ไขการตั้งค่า");
+    try {
+      config = await api("/api/config");
+      edit();
+    } catch (e) { warn(e.message); }
+  };
+  back.onclick = () => {
+    form.reset();
+    next().catch(failure);
+  };
+  form.onsubmit = async e => {
+    e.preventDefault();
+    if (save.disabled) return;
+    error.hidden = true;
+    const body = { version: config.version, apiId: Number(id.value), apiHash: hash.value.trim(),
+      phone: phone.value.trim(), clearPhone: clear.checked };
+    for (const [key, element] of Object.entries(fields)) body[key] = byId(element).valueAsNumber;
+    if (body.phone && !/^\+[1-9][0-9]{6,14}$/.test(body.phone))
+      return failure(new Error("กรอกเบอร์พร้อมรหัสประเทศ เช่น +66812345678"));
+    const label = save.textContent;
+    save.textContent = "กำลังบันทึก…";
+    save.disabled = back.disabled = true;
+    try {
+      const res = await fetch("/api/config", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const result = await res.json();
+      if (!res.ok) throw new Error(result.error || "บันทึกไม่สำเร็จ");
+      config = result;
+      form.reset();
+      delete partInput.dataset.initialized;
+      state.canWrite = false;
+      await next();
+      notice("บันทึกการตั้งค่าแล้ว");
+    } catch (err) { failure(err); }
+    finally {
+      save.disabled = back.disabled = false;
+      save.textContent = label;
+    }
+  };
+  load().catch(failure);
+})();

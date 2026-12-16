@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>คลังไฟล์สำรอง · Telegram Backup</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link href="/app.css" rel="stylesheet">
+  <link href="/worker.css" rel="stylesheet">
+  <script src="/app.js" defer></script>
+  <script src="/remote.js" defer></script>
+  <script src="/accounts.js" defer></script>
+  <script src="/benchmark.js" defer></script>
+  <script src="/worker.js" defer></script>
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" class="definitions" aria-hidden="true">
+    <symbol id="i-source" viewBox="0 0 24 24"><path d="M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 10h18"/></symbol>
+    <symbol id="i-processed" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="m10 9 5 3-5 3z"/></symbol>
+    <symbol id="i-merge" viewBox="0 0 24 24"><path d="M5 20v-3c0-5 7-3 7-9V3m7 17v-3c0-5-7-3-7-9M8 7l4-4 4 4"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="m10 13 4-4M9.5 6.5 12 4a5.66 5.66 0 0 1 8 8l-2.5 2.5m-3 3L12 20a5.66 5.66 0 0 1-8-8l2.5-2.5"/></symbol>
+    <symbol id="i-dc" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/><path d="M7 6.5h.1M7 17.5h.1M15 6.5h2M15 17.5h2"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5a1 1 0 0 1 1.5-.86l11 7.5a1 1 0 0 1 0 1.72l-11 7.5A1 1 0 0 1 7 19.5z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 10a9 9 0 0 0-16-4L3 9m0-6v6h6M3 14a9 9 0 0 0 16 4l2-3m0 6v-6h-6"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v3q0 2 2 2h12q2 0 2-2v-3"/></symbol>
+    <symbol id="i-remove" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3m4 0-1 14q0 1-2 1H8q-2 0-2-1L5 6m5 4v7m4-7v7"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M5 4q0-2 2-2h7l5 5v13q0 2-2 2H7q-2 0-2-2zm9-2v6h5M9 12h6m-6 4h4"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-speed" viewBox="0 0 24 24"><path d="M4 19a10 10 0 1 1 16 0H4zm8-6 5-5M5 13h1m6-7v1m6 6h1"/><circle cx="12" cy="14" r="1.5"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5L20 6"/></symbol>
+  </svg>
+  <header class="top"><div class="wrap bar">
+    <div class="brand">
+      <svg viewBox="0 0 34 36" aria-hidden="true"><path d="M2 10 17 2l15 8-15 8z" fill="currentColor"/><path d="m3 17 14 7.5L31 17M3 24l14 7.5L31 24" stroke="currentColor" stroke-width="3.3" stroke-linejoin="round" stroke-linecap="round" fill="none"/></svg>
+      Telegram Backup
+    </div>
+    <div class="worker-actions">
+      <button id="mode" class="mode" hidden title="รายละเอียดการจัดเก็บ"><span id="mode-label">กำลังเชื่อมต่อ</span><svg class="icon"><use href="#i-chevron"/></svg></button>
+      <button id="worker-open" hidden title="ตั้งค่า Worker" aria-label="ตั้งค่า Worker"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h4m4 0h8M4 12h10m4 0h2M4 18h2m4 0h10"/><circle cx="10" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="8" cy="18" r="2"/></svg><span>ตั้งค่า Worker</span></button>
+    </div>
+  </div></header>
+  <div id="worker-loading" role="status">กำลังอ่านการตั้งค่า…</div>
+  <section id="worker-setup" class="wrap" hidden aria-labelledby="worker-title">
+    <ol class="setup-path" id="setup-path" aria-label="ขั้นตอนเริ่มต้น">
+      <li><b>1</b>ตั้งค่า Worker</li><li><b>2</b>เข้าสู่ระบบ</li><li><b>3</b>เลือก Storage</li>
+    </ol>
+    <div class="setup-box">
+      <h1 id="worker-title">ตั้งค่า Worker</h1>
+      <p class="setup-lead" id="setup-lead"></p>
+      <form id="worker-form" autocomplete="off">
+        <div class="setup-section">
+          <div class="setup-heading"><h2>การเชื่อมต่อ Telegram</h2><a href="https://my.telegram.org/apps" target="_blank" rel="noopener noreferrer">ขอ API ID และ Hash ↗</a></div>
+          <p id="app-saved" class="note" hidden>เก็บข้อมูลแอปไว้แล้ว เว้นว่างทั้งคู่เพื่อใช้ค่าเดิม หรือกรอกทั้งคู่เพื่อเปลี่ยนแอป</p>
+          <div class="key-fields">
+            <label>API ID<input id="setting-id" type="text" inputmode="numeric" maxlength="10" pattern="[1-9][0-9]{0,9}" placeholder="เช่น 12345678"></label>
+            <label>API Hash<input id="setting-hash" type="password" autocomplete="new-password" maxlength="32" pattern="[a-fA-F0-9]{32}" placeholder="ตัวเลขและตัวอักษร 32 ตัว"></label>
+          </div>
+          <div class="phone-fields">
+            <label>เบอร์โทร Telegram <span>· ไม่บังคับ</span><input id="setting-phone" type="tel" maxlength="16" placeholder="+66812345678"></label>
+            <div class="phone-info"><p class="note" id="phone-info">เว้นว่างได้หากใช้ QR เข้าสู่ระบบ</p><label id="clear-phone-label" hidden><input id="clear-phone" type="checkbox">ลบเบอร์ที่บันทึกไว้</label></div>
+          </div>
+        </div>
+        <div class="setup-section">
+          <h2>การแบ่งไฟล์และดาวน์โหลด</h2>
+          <div class="transfer-fields">
+            <label>ขนาดต่อส่วน (MB)<input id="setting-size" type="number" required min="1" max="1900"><span>1–1,900 MB</span></label>
+            <label>เธรดต่อส่วน<input id="setting-threads" type="number" required min="1" max="4"><span>1–4 เธรด</span></label>
+            <label>ส่วนที่โหลดพร้อมกัน<input id="setting-parallel" type="number" required min="1" max="8"><span>1–8 ส่วน</span></label>
+            <label>เธรดสูงสุด<input id="setting-max" type="number" required min="1" max="32"><span>1–32 เธรด</span></label>
+          </div>
+        </div>
+        <p class="error" role="alert" id="worker-error" hidden></p>
+        <div class="setup-bottom">
+          <span class="note"><svg class="icon" aria-hidden="true"><use href="#i-dc"/></svg>บันทึกใน SQLite บนเครื่องนี้</span>
+          <div><button type="button" id="worker-back" hidden>ยกเลิก</button><button class="primary" id="worker-save">บันทึกและดำเนินการต่อ</button></div>
+        </div>
+      </form>
+      <div id="setup-login" hidden>
+        <div class="login-choices">
+          <button id="setup-qr" class="primary">เข้าสู่ระบบด้วย QR</button>
+          <button id="setup-phone" hidden>ขอรหัสจาก Telegram</button>
+        </div>
+        <p class="note">หลังยืนยันตัวตนแล้ว เลือกแชนแนล Storage และงานที่อนุญาตให้บัญชีนี้ทำ</p>
+        <button class="quiet" id="setup-edit">กลับไปแก้การตั้งค่า</button>
+      </div>
+    </div>
+  </section>
+  <main class="wrap" id="library" hidden>
+    <div class="titlebar">
+      <h1>คลังไฟล์สำรอง</h1>
+      <div class="title-actions">
+        <button id="dc-open" title="ตรวจ DC ของบัญชีและการเชื่อมต่อ"><svg class="icon"><use href="#i-dc"/></svg><span>ตรวจ DC</span></button>
+        <button id="merge"><svg class="icon"><use href="#i-merge"/></svg>รวมไฟล์</button>
+      </div>
+    </div>
+    <section id="account-bar" hidden aria-label="บัญชีที่ใช้งาน">
+      <div id="account-summary">กำลังตรวจบัญชี Telegram…</div>
+      <button id="manage-accounts">จัดการบัญชี<svg class="icon"><use href="#i-chevron"/></svg></button>
+    </section>
+    <nav aria-label="เลือกหมวดไฟล์">
+      <button data-channel="source" aria-pressed="true"><svg class="icon"><use href="#i-source"/></svg>ต้นฉบับ<span id="source-count">0</span></button>
+      <button data-channel="processed" aria-pressed="false"><svg class="icon"><use href="#i-processed"/></svg>ประมวลผลแล้ว<span id="processed-count">0</span></button>
+    </nav>
+    <div id="destination"></div>
+    <section id="drop">
+      <svg class="upload-art" viewBox="0 0 94 82" aria-hidden="true">
+        <g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="2">
+          <path stroke="#327e95" fill="#154653" d="M10 60V18a5 5 0 0 1 5-5h21l9 9h29q6 0 6 6v32z"/>
+          <path fill="#245769" stroke="#47a5b6" d="m22 50-4-26 43-12 10 33z"/>
+          <path fill="#316e80" stroke="#62c6d2" d="M24 40V22h48v24z"/>
+          <path fill="#123d4d" stroke="currentColor" d="m11 65-5-29q-1-5 5-5h70q5 0 4 5l-5 29q-1 5-6 5H17q-5 0-6-5z"/>
+          <path stroke="currentColor" stroke-width="3" d="M45 59V41m-8 8 8-8 8 8"/>
+        </g>
+      </svg>
+      <div class="explain"><h2 id="drop-title">ลากไฟล์ต้นฉบับมาวางที่นี่</h2><p id="split-info">เลือกได้หลายไฟล์พร้อมกัน</p></div>
+      <div class="upload-controls">
+        <label class="size-label" for="part-mb">ขนาดต่อส่วน</label>
+        <div class="part-input">
+          <input id="part-mb" type="number" inputmode="numeric" min="1" max="1900" step="1" aria-label="ขนาดต่อส่วนเป็น MB" aria-describedby="split-info">
+          <span>MB</span>
+        </div>
+        <button class="primary" id="pick" disabled><svg class="icon"><use href="#i-plus"/></svg>เลือกไฟล์</button>
+      </div>
+      <input id="picker" type="file" multiple hidden>
+    </section>
+    <form id="remote-form" autocomplete="off">
+      <label class="remote-source" for="remote-url">
+        <svg class="icon"><use href="#i-link"/></svg>
+        <input id="remote-url" name="url" type="url" inputmode="url" required maxlength="8192" spellcheck="false" autocomplete="off" autocapitalize="none" aria-label="ลิงก์ดาวน์โหลดไฟล์โดยตรง" aria-describedby="remote-note" placeholder="วางลิงก์ดาวน์โหลดไฟล์โดยตรง (HTTP หรือ HTTPS)">
+      </label>
+      <button id="remote-submit" type="submit" disabled><svg class="icon"><use href="#i-download"/></svg>อัปโหลดจาก URL</button>
+      <p id="remote-note" class="note">ใช้หมวดและขนาดต่อส่วนที่เลือกไว้ด้านบน · เมื่อเข้าคิวแล้วปิดหน้าเว็บได้ แต่ต้องเปิด Worker ไว้</p>
+    </form>
+    <p id="remote-offline" class="error" role="status" hidden>ยังเชื่อมต่อ Worker ไม่ได้ กำลังลองตรวจสถานะงานอีกครั้ง…</p>
+    <section id="remote-jobs" aria-labelledby="remote-heading" hidden>
+      <div class="row">
+        <h2 id="remote-heading">อัปโหลดเบื้องหลัง <span id="remote-count"></span></h2>
+        <button type="button" class="quiet" id="clear-remote" title="ล้างเฉพาะประวัติงาน ไฟล์สำรองจะยังอยู่" hidden>ล้างประวัติ</button>
+      </div>
+      <div id="remote-list"></div>
+    </section>
+    <section id="queue" hidden aria-live="polite">
+      <div class="row"><strong id="current"></strong><button id="cancel">ยกเลิกคิว</button></div>
+      <progress id="progress" max="100" value="0"></progress><p id="percent"></p>
+    </section>
+    <p id="warning" class="error" role="alert" hidden></p>
+    <section class="library">
+      <div class="toolbar">
+        <h2>ไฟล์สำรอง <span id="total"></span></h2>
+        <div class="tools">
+          <label class="search"><svg class="icon"><use href="#i-search"/></svg><input id="search" type="search" aria-label="ค้นหาชื่อไฟล์" placeholder="ค้นหาชื่อไฟล์" autocomplete="off"></label>
+          <button class="square" id="refresh" aria-label="รีเฟรชรายการ" title="รีเฟรชรายการ"><svg class="icon"><use href="#i-refresh"/></svg></button>
+        </div>
+      </div>
+      <div class="table-head grid"><span>ชื่อไฟล์</span><span>ขนาด</span><span>จำนวนส่วน</span><span>วันที่สำรอง</span><span>จัดการ</span></div>
+      <div id="list"></div>
+      <div id="empty" hidden>
+        <svg viewBox="0 0 64 54" aria-hidden="true"><g stroke-linejoin="round" stroke-linecap="round" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 30 19 14h26l10 16v15H9z" fill="#142635"/><path d="M10 30h14l3 6h10l3-6h14M25 22h14M31 7V2M20 8l-3-4M43 8l3-4"/></g></svg>
+        <h3 id="empty-title"></h3><p id="empty-hint"></p>
+      </div>
+    </section>
+  </main>
+  <dialog id="benchmark-dialog" aria-labelledby="bench-title">
+    <div class="row">
+      <h2 id="bench-title">ทดสอบความเร็วดาวน์โหลด</h2>
+      <button id="bench-close" class="square quiet" data-close aria-label="ปิดการทดสอบ"><svg class="icon"><use href="#i-close"/></svg></button>
+    </div>
+    <div id="bench-file"></div>
+    <p id="bench-budget"></p>
+    <table aria-label="เปรียบเทียบความเร็วในการกู้คืน">
+      <thead><tr><th>แบบ</th><th>ส่วน<span>พร้อมกัน</span></th><th>เธรด<span>ต่อส่วน</span></th><th>เฉลี่ย<span>MB/s</span></th><th>เวลา<span>วินาที</span></th></tr></thead>
+      <tbody id="bench-rows"></tbody>
+    </table>
+    <div id="bench-live" hidden>
+      <progress id="bench-progress" max="100" value="0" aria-label="ความคืบหน้ารอบปัจจุบัน"></progress>
+      <div id="bench-current"></div>
+    </div>
+    <p id="bench-message" role="status"></p>
+    <p id="bench-context" class="note"></p>
+    <div class="actions">
+      <button id="bench-export" hidden><svg class="icon"><use href="#i-download"/></svg>บันทึก CSV</button>
+      <button id="bench-cancel" hidden>ยกเลิกการทดสอบ</button>
+      <button id="bench-start" class="primary">เริ่มทดสอบ 4 แบบ</button>
+    </div>
+  </dialog>
+  <dialog id="player-dialog" aria-labelledby="media-name">
+    <div class="row">
+      <div><h2 id="media-name"></h2><p id="media-info"></p></div>
+      <button class="square quiet" data-close aria-label="ปิดเครื่องเล่น"><svg class="icon"><use href="#i-close"/></svg></button>
+    </div>
+    <video id="player" controls playsinline preload="metadata"></video>
+    <div class="row player-footer">
+      <p id="player-state" role="status"></p>
+      <div class="player-actions">
+        <button id="player-copy" type="button"><svg class="icon"><use href="#i-link"/></svg><span id="player-copy-label">คัดลอก URL</span></button>
+        <button id="player-download"><svg class="icon"><use href="#i-download"/></svg>ดาวน์โหลด</button>
+      </div>
+    </div>
+  </dialog>
+  <dialog id="copy-dialog" aria-labelledby="copy-heading">
+    <div class="row"><h2 id="copy-heading">คัดลอก URL สตรีม</h2><button class="square quiet" data-close aria-label="ปิด"><svg class="icon"><use href="#i-close"/></svg></button></div>
+    <p>เบราว์เซอร์ไม่อนุญาตให้คัดลอกอัตโนมัติ กด Ctrl+C หรือแตะค้างที่ลิงก์เพื่อคัดลอก</p>
+    <input id="manual-url" type="text" readonly aria-label="URL สตรีม" autocomplete="off" spellcheck="false">
+    <p class="note">ใช้ URL เดิมได้ทุกครั้งที่ Worker ทำงานบนเครื่องนี้และยังมีไฟล์สำรองอยู่</p>
+  </dialog>
+  <dialog id="dc-dialog" aria-labelledby="dc-title">
+    <div class="row">
+      <h2 id="dc-title">ศูนย์ข้อมูล Telegram</h2>
+      <button class="square quiet" data-close aria-label="ปิด"><svg class="icon"><use href="#i-close"/></svg></button>
+    </div>
+    <p id="dc-local" hidden>โหมดทดลองเก็บไฟล์ในเครื่อง จึงไม่มีข้อมูล DC หากต้องการตรวจ ให้เปิด Worker ในโหมด Telegram</p>
+    <div id="dc-network" hidden>
+      <dl class="dc-facts">
+        <div><dt>DC ที่บัญชีเชื่อมต่อ</dt><dd id="dc-current">—</dd></div>
+        <div><dt>DC ที่ใกล้ Worker</dt><dd id="dc-nearest">—</dd></div>
+        <div><dt>ประเทศจาก IP ของ Worker</dt><dd id="dc-country">—</dd></div>
+        <div><dt>เวลาตอบกลับ API</dt><dd id="dc-elapsed">—</dd></div>
+      </dl>
+      <p class="note">Telegram ระบุหมายเลข DC ส่วนเมืองและประเทศของ DC เป็นค่าประมาณ เวลาตอบกลับวัดจากคำขอข้อมูลครั้งนี้</p>
+      <p class="note">ไฟล์อาจอยู่คนละ DC กับบัญชี กดตรวจ DC ใต้ชื่อไฟล์เพื่อดูแต่ละส่วน</p>
+      <div class="row dc-footer">
+        <span id="dc-status" role="status"></span>
+        <button id="dc-refresh"><svg class="icon"><use href="#i-refresh"/></svg>ตรวจอีกครั้ง</button>
+      </div>
+    </div>
+  </dialog>
+  <dialog id="accounts-dialog" aria-labelledby="accounts-title">
+    <div class="row"><h2 id="accounts-title">บัญชีและแชนแนล</h2><button class="square quiet" data-close aria-label="ปิด"><svg class="icon"><use href="#i-close"/></svg></button></div>
+    <div class="storage-fields">
+      <label>Storage · แชนแนลส่วนตัว<select id="storage-select" aria-label="แชนแนล Storage"></select></label>
+      <button id="check-access"><svg class="icon"><use href="#i-refresh"/></svg>ตรวจสิทธิ์</button>
+    </div>
+    <div class="row account-head"><h3 id="account-count">บัญชี Telegram</h3><div class="add-actions"><button id="add-phone" hidden>ใช้เบอร์ที่บันทึก</button><button id="add-account"><svg class="icon"><use href="#i-plus"/></svg>เพิ่มบัญชีด้วย QR</button></div></div>
+    <div id="account-list"></div>
+    <form id="routing">
+      <div id="pool-summary"></div>
+      <p class="note" id="access-hint"></p>
+      <p class="error" id="account-error" role="alert" hidden></p>
+      <div class="actions"><button type="button" data-close>ยกเลิก</button><button id="save-accounts" class="primary" disabled>บันทึกการตั้งค่า</button></div>
+    </form>
+  </dialog>
+  <dialog id="sign-in" aria-labelledby="sign-in-title">
+    <div class="row"><h2 id="sign-in-title">เพิ่มบัญชี Telegram</h2><button class="square quiet" data-close aria-label="ปิด"><svg class="icon"><use href="#i-close"/></svg></button></div>
+    <p id="qr-hint">เปิด Telegram บนมือถือด้วยบัญชีที่ต้องการเพิ่ม ไปที่ <b>ตั้งค่า → อุปกรณ์ → เชื่อมต่ออุปกรณ์เดสก์ท็อป</b> แล้วสแกน QR นี้</p>
+    <img id="login-qr" hidden alt="QR สำหรับเข้าสู่ระบบ Telegram">
+    <p id="login-status" role="status"></p>
+    <form id="login-2fa" hidden>
+      <input id="login-password" type="password" required autocomplete="off" aria-label="รหัสผ่าน 2FA" placeholder="รหัสผ่าน 2FA ของ Telegram">
+      <button type="submit" class="primary">ยืนยัน</button>
+    </form>
+      <p class="note" id="auth-note">เก็บ QR และรหัสยืนยันไว้เป็นส่วนตัว ระบบจะหยุดรอภายใน 3 นาที</p>
+    <div class="actions"><button data-close>ปิด</button><button id="retry-qr" hidden>ลองอีกครั้ง</button></div>
+  </dialog>
+  <dialog id="mode-dialog" aria-labelledby="mode-title">
+    <div class="row"><h2 id="mode-title">การจัดเก็บไฟล์</h2><button class="square quiet" data-close aria-label="ปิด"><svg class="icon"><use href="#i-close"/></svg></button></div>
+    <p id="mode-info"></p>
+    <p>ไฟล์ที่แบ่งเป็นส่วนจะถูกรวมและตรวจ SHA-256 ก่อนดาวน์โหลด</p>
+  </dialog>
+  <dialog id="merge-dialog" aria-labelledby="merge-title">
+    <div class="row"><h2 id="merge-title">รวมไฟล์ในเครื่อง</h2><button class="square quiet" data-close aria-label="ปิด"><svg class="icon"><use href="#i-close"/></svg></button></div>
+    <p>เลือกทุกส่วนของไฟล์เดียวกัน เช่น <b>video.mkv.001</b> และ <b>video.mkv.002</b> ระบบจะเรียงและรวมให้ในเบราว์เซอร์</p>
+    <input type="file" id="pieces" multiple hidden>
+    <button class="wide" id="select-pieces"><svg class="icon"><use href="#i-plus"/></svg>เลือกส่วนไฟล์</button>
+    <p id="merge-summary"></p>
+    <p class="error" id="merge-error" role="alert" hidden></p>
+    <p class="note">โปรดเลือกให้ครบถึงส่วนสุดท้าย การรวมเองไม่มีข้อมูล SHA-256 สำหรับตรวจต้นฉบับ</p>
+    <div class="actions"><button data-close>ปิด</button><button class="primary" id="combine" disabled>รวมและบันทึก</button></div>
+  </dialog>
+  <dialog id="delete-dialog" aria-labelledby="delete-title">
+    <div class="row"><h2 id="delete-title">ลบไฟล์สำรองนี้หรือไม่</h2></div>
+    <strong id="delete-name"></strong><p id="delete-info"></p>
+    <div class="actions"><button data-close autofocus>ยกเลิก</button><button id="confirm" class="destructive">ลบถาวร</button></div>
+  </dialog>
+  <div id="toast" role="status" hidden></div>
+</body>
+</html>

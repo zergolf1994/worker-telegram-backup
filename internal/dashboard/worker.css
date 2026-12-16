@@ -1,0 +1,66 @@
+#worker-loading { padding:72px 20px; color:var(--sub); text-align:center }
+.worker-actions,.add-actions { display:flex; align-items:center; gap:12px }
+#worker-open { font-size:14px; padding:6px 12px; min-height:36px }
+#worker-setup { width:min(764px,92%); padding:30px 0 54px }
+.setup-path { display:flex; list-style:none; align-items:center; justify-content:center; gap:16px; padding:0; margin:0 0 24px; color:var(--dim); font-size:14px }
+.setup-path li { display:flex; align-items:center; gap:9px; white-space:nowrap }
+.setup-path li + li::before { content:""; width:clamp(12px,6vw,72px); height:1px; background:var(--stroke); margin-right:7px }
+.setup-path b { display:grid; place-items:center; font:600 13px/1 "Segoe UI",sans-serif; width:27px; height:27px; border:1px solid var(--stroke); border-radius:50% }
+.setup-path [aria-current] { color:var(--ink); font-weight:600 }
+.setup-path [aria-current] b { background:var(--accent); border-color:var(--accent); color:#0b282e }
+.setup-path .complete b { color:var(--accent); border-color:var(--accent) }
+.setup-box { background:var(--panel); box-shadow:0 16px 50px #0002; padding:26px 32px; border:1px solid var(--line); border-radius:16px }
+#worker-title { font-size:26px; line-height:1.4; letter-spacing:-.02em }
+.setup-lead { margin-top:4px; color:var(--sub) }
+.setup-section { padding-top:17px; margin-top:18px; border-top:1px solid var(--line) }
+.setup-heading,.setup-bottom,.setup-bottom>div,.setup-bottom>span { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap }
+.setup-heading a { color:var(--accent); font-size:14px; text-decoration:none }
+.setup-heading a:hover { text-decoration:underline }
+.setup-section h2 { font-size:17px; font-weight:600 }
+.setup-section label { font-size:14px; color:var(--sub); min-width:0 }
+.key-fields,.phone-fields,.transfer-fields { display:grid; gap:16px; margin-top:13px }
+.key-fields,.phone-fields { grid-template-columns:2fr 3fr }
+.transfer-fields { grid-template-columns:repeat(4,1fr) }
+#worker-form input:not([type=checkbox]) { display:block; width:100%; margin:5px 0 0; height:43px; padding:7px 12px; background:var(--base); font-size:15px; border-radius:7px; border:1px solid var(--stroke); color:var(--ink) }
+#worker-form input:focus { border-color:var(--accent); outline:none; box-shadow:0 0 0 3px #55dfd91c }
+#worker-form input:disabled { opacity:.6 }
+#worker-form input::placeholder { color:#7d90a9; font-size:14px }
+#worker-form label span { color:var(--dim); font-size:13px }
+.transfer-fields label span { display:block; margin-top:4px }
+#clear-phone-label { display:flex; align-items:center; gap:6px; cursor:pointer }
+#clear-phone-label input { margin:0 }
+#app-saved { margin-top:7px; font-size:13px }
+.phone-info { align-self:end; display:grid; gap:4px; min-height:43px; align-content:center }
+#phone-info { font-size:13px }
+.setup-bottom { border-top:1px solid var(--line); margin-top:22px; padding-top:19px }
+.setup-bottom .icon { color:var(--accent) }
+#worker-error { margin-top:13px }
+.login-choices { display:flex; gap:12px; margin:24px 0 14px; flex-wrap:wrap }
+#setup-edit { color:var(--accent); padding:0; margin-top:15px }
+@media(max-width:730px){
+  #worker-setup { padding-top:22px }
+  .setup-box { padding:20px }
+  .transfer-fields { grid-template-columns:1fr 1fr }
+  .setup-path { gap:8px; font-size:13px }
+  .setup-path li { gap:6px }
+  .setup-path li + li::before { width:3vw; margin-right:0 }
+  .worker-actions { gap:4px }
+  #worker-open { padding:7px; min-height:32px }
+  #worker-open span { display:none }
+  .setup-bottom>div { width:100% }
+  .setup-bottom button { flex:1 }
+  .account-head { flex-wrap:wrap; gap:8px }
+  .add-actions { flex-wrap:wrap; gap:6px }
+}
+@media(max-width:540px){
+  #worker-title { font-size:22px }
+  .key-fields,.phone-fields { grid-template-columns:1fr; gap:10px }
+  .transfer-fields { gap:12px 8px }
+  .setup-section label,.setup-lead { font-size:13px }
+  .phone-info { min-height:0 }
+  .setup-path { gap:10px; justify-content:space-between; font-size:12px }
+  .setup-path b { width:22px; height:22px; font-size:12px }
+  .setup-path li + li::before { display:none }
+  .setup-heading { gap:3px }
+  .login-choices button { width:100% }
+}

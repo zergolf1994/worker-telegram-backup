@@ -1,0 +1,9 @@
+.env
+/data/
+/.build/
+/worker-telegram-backup
+*.exe
+*.log
+.vscode/
+.idea/
+.DS_Store
