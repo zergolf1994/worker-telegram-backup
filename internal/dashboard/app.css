@@ -138,14 +138,13 @@ nav button[aria-pressed=true] { color:var(--accent) }
 nav button[aria-pressed=true] span { background:#163943 }
 nav button[aria-pressed=true]::after { content:""; position:absolute; inset:auto 0 -1px; height:3px; background:var(--accent);border-radius:2px }
 .upload-target { margin:15px 0 13px; flex-wrap:wrap; gap:8px 16px; font-size:14px; color:var(--sub) }
-#upload-dc-control { display:flex; align-items:center; gap:10px }
-#upload-dc { font:inherit; color:var(--ink); background:var(--panel); padding:6px 9px; min-height:38px; border:1px solid var(--stroke); border-radius:8px }
-#upload-dc:is(:hover,:focus-visible):enabled { border-color:var(--accent) }
+#upload-dc-control { gap:8px; color:var(--accent); font-size:14px; min-height:34px; padding:4px 8px }
+#upload-dc-control .icon { width:17px; height:17px }
 #upload-dc-note { color:var(--sub); font-size:13px; margin:-4px 0 12px; text-align:right }
+#upload-dc-note.access-issue { color:#ffca7c }
 button.dc-file.mismatch, .dc-summary .mismatch, .remote-meta .mismatch { color:#ffca7c; text-decoration-color:currentColor }
 @media(max-width:675px) {
-  #upload-dc-control { width:100%; justify-content:space-between }
-  #upload-dc { max-width:70%; min-height:42px; font-size:16px }
+  #upload-dc-control { padding-inline:0 }
   #upload-dc-note { text-align:left }
 }
 #account-bar,.account-entry { display:flex; align-items:center; justify-content:space-between; gap:12px }
@@ -154,7 +153,24 @@ button.dc-file.mismatch, .dc-summary .mismatch, .remote-meta .mismatch { color:#
 #account-summary b { color:var(--ink); font-weight:600 }
 #account-bar button,.account-head button { font-size:14px; padding:5px 11px; min-height:35px; color:var(--accent) }
 #accounts-dialog { width:min(735px,95%); background:#142335; padding:24px 26px }
-.account-head { margin:18px 0 10px }
+.account-head { margin:18px 0 10px; flex-wrap:wrap }
+.account-head .add-actions { flex-wrap:wrap; gap:8px }
+#add-bot { background:#14353f; border-color:#285962 }
+#bot-storage { font-size:13px; margin-top:10px; color:var(--sub) }
+#bot-storage summary { cursor:pointer; width:fit-content; color:var(--accent) }
+#bot-storage-form { display:flex; gap:8px; margin-top:8px; flex-wrap:wrap }
+#bot-storage-form button { padding-inline:12px; font-size:14px }
+#bot-channel-id,#bot-token { display:block; height:42px; background:var(--base); border:1px solid var(--stroke); border-radius:8px; min-width:0; padding:8px 12px; font:inherit; font-size:15px }
+#bot-channel-id { flex:1 1 170px }
+#bot-token { width:100%; margin-top:7px }
+#login-bot { margin-top:16px }
+#login-bot button { width:100%; margin-top:14px }
+#login-bot a, #dc-subject { color:var(--accent) }
+#bot-http-warning { font-size:13px }
+.bot-badge { font-size:12px; color:#b7ceff; padding:2px 8px; background:#203850; border-radius:20px }
+.access-line button.account-dc { color:var(--accent); font:inherit; gap:5px; min-height:26px; padding:0 4px; border:0; background:transparent }
+.account-dc .icon { width:15px; height:15px }
+.access-line button.account-dc:enabled:hover { text-decoration:underline; text-underline-offset:3px }
 .account-head h3 { color:var(--sub); font-size:15px; font-weight:500 }
 .storage-fields { margin-top:18px; display:grid; grid-template-columns:minmax(0,1fr) auto; gap:12px; align-items:end }
 .storage-fields label { display:block; font-size:14px; color:var(--sub) }

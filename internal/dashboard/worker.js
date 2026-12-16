@@ -7,6 +7,17 @@
   const id = byId("setting-id"), hash = byId("setting-hash"), phone = byId("setting-phone"), clear = byId("clear-phone");
   const fields = { partSizeMB: "setting-size", downloadThreads: "setting-threads", parallelParts: "setting-parallel", maxThreads: "setting-max" };
   let config, first = true, editing = false;
+  const dc = byId("setting-upload-dc"), dcNote = byId("setting-dc-note");
+  function showRouteNote() {
+    const media = dc.value === "media4";
+    dcNote.classList.toggle("trial", media);
+    dcNote.textContent = media
+      ? "ส่งไฟล์จากเครื่องและไฟล์จาก URL ผ่าน Media-only DC4 เท่านั้น หาก Telegram ปฏิเสธ งานจะหยุดโดยไม่สลับ DC"
+      : dc.value === "0" ? "ใช้ DC ของบัญชีที่รับงาน ทั้งการอัปโหลดจากเครื่องและ URL"
+      : "ใช้ DC ที่เลือกกับไฟล์และ URL ทุกงาน Telegram อาจปฏิเสธหรือเก็บไฟล์ที่ DC อื่น";
+  }
+  dc.onchange = showRouteNote;
+  byId("upload-dc-control").onclick = () => open.click();
 
   function screen(step) {
     library.hidden = byId("mode").hidden = open.hidden = step !== 3;
@@ -28,18 +39,21 @@
     screen(1);
     form.reset();
     error.hidden = true;
+    byId("worker-upload-route").hidden = config.mode !== "telegram";
+    dc.value = config.uploadMediaOnly ? "media4" : String(config.uploadDC || 0);
+    showRouteNote();
     phone.disabled = false;
     back.hidden = !config.ready;
     title.textContent = "ตั้งค่า Worker";
     lead.textContent = first ? "ใส่ข้อมูลแอป Telegram แล้วบันทึกก่อนเข้าสู่ระบบ" :
-      "ค่าใหม่จะมีผลกับงานถัดไป บัญชีที่บันทึกไว้จะเชื่อมต่อใหม่อัตโนมัติ";
+      "ค่าใหม่จะมีผลกับงานถัดไป เปลี่ยนเฉพาะ DC อัปโหลดได้โดยไม่ต้องเชื่อมต่อบัญชีใหม่";
     save.textContent = first ? "บันทึกและดำเนินการต่อ" : "บันทึกการตั้งค่า";
     id.required = hash.required = !config.hasApp && config.mode === "telegram";
     byId("app-saved").hidden = !config.hasApp;
     id.placeholder = config.hasApp ? "ใช้ API ID เดิม" : "เช่น 12345678";
     hash.placeholder = config.hasApp ? "ใช้ API Hash เดิม" : "ตัวเลขและตัวอักษร 32 ตัว";
     phone.placeholder = config.hasPhone ? "ใช้เบอร์ที่บันทึกไว้" : "+66812345678";
-    byId("phone-info").textContent = config.hasPhone ? "กรอกเบอร์ใหม่เพื่อเปลี่ยน หรือเว้นว่างเพื่อใช้เบอร์เดิม" : "ใส่รหัสประเทศด้วย เว้นว่างได้หากใช้ QR";
+    byId("phone-info").textContent = config.hasPhone ? "กรอกเบอร์ใหม่เพื่อเปลี่ยน หรือเว้นว่างเพื่อใช้เบอร์เดิม" : "ใส่รหัสประเทศด้วย เว้นว่างได้หากใช้ QR หรือ Bot Token";
     byId("clear-phone-label").hidden = !config.hasPhone;
     for (const [key, element] of Object.entries(fields)) byId(element).value = config[key];
   }
@@ -56,8 +70,8 @@
       if (first) {
         screen(2);
         title.textContent = "เข้าสู่ระบบ Telegram";
-        lead.textContent = config.hasPhone ? "เลือกสแกน QR หรือขอรหัสสำหรับเบอร์โทรที่บันทึกไว้" :
-          "สแกน QR ด้วยแอป Telegram บนมือถือเพื่อเพิ่มบัญชีแรก";
+        lead.textContent = config.hasPhone ? "เพิ่มบัญชีด้วย QR เบอร์โทรที่บันทึกไว้ หรือ Bot Token" :
+          "เพิ่มบัญชีแรกด้วย QR จากมือถือ หรือใช้ Bot Token จาก @BotFather";
         return;
       }
     }
@@ -101,6 +115,10 @@
     const body = { version: config.version, apiId: Number(id.value), apiHash: hash.value.trim(),
       phone: phone.value.trim(), clearPhone: clear.checked };
     for (const [key, element] of Object.entries(fields)) body[key] = byId(element).valueAsNumber;
+    if (config.mode === "telegram") {
+      body.uploadMediaOnly = dc.value === "media4";
+      body.uploadDC = body.uploadMediaOnly ? 4 : Number(dc.value);
+    }
     if (body.phone && !/^\+[1-9][0-9]{6,14}$/.test(body.phone))
       return failure(new Error("กรอกเบอร์พร้อมรหัสประเทศ เช่น +66812345678"));
     const label = save.textContent;

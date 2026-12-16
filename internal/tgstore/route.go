@@ -60,16 +60,39 @@ type pinKey struct{}
 // The context is shared by preflight, all parts, the JSON manifest, and cleanup.
 // Each HTTP Range is a new job. An in-flight job never switches accounts.
 func (r *route) Begin(ctx context.Context, j backup.Job) (context.Context, error) {
+	return r.begin(ctx, j, 0)
+}
+
+func (r *route) begin(ctx context.Context, j backup.Job, preferredDC int) (context.Context, error) {
 	m := r.manager
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	choices := make([]*connection, 0, len(m.users))
+	history := j == backup.ReindexJob
+	if history {
+		j = backup.DownloadJob
+	}
+	var matching []*connection
 	for _, u := range m.users {
+		if history && u.account.Bot {
+			continue
+		}
 		if u.available(r.settings, j) == nil {
 			choices = append(choices, u)
+			if preferredDC > 0 && u.dc == preferredDC {
+				matching = append(matching, u)
+			}
 		}
 	}
+	// When no account matches, still try the explicitly requested pool.
+	// Never resend a rejected upload on the user's home DC.
+	if len(matching) > 0 {
+		choices = matching
+	}
 	if len(choices) == 0 {
+		if history {
+			return ctx, ErrUserHistory
+		}
 		return ctx, ErrNoWorker
 	}
 	u := choices[rand.IntN(len(choices))]
@@ -115,16 +138,7 @@ func (r *route) CurrentDC() int {
 	return 0
 }
 func (r *route) InspectDC(ctx context.Context) (backup.DCInfo, error) {
-	m := r.manager
-	m.mu.Lock()
-	u := m.users[r.settings.Main]
-	if u == nil || u.store == nil || u.state != "online" {
-		m.mu.Unlock()
-		return backup.DCInfo{}, ErrOffline
-	}
-	st := u.store
-	m.mu.Unlock()
-	return st.InspectDC(ctx)
+	return r.manager.AccountDC(ctx, r.settings.Main)
 }
 func (r *route) LookupDC(ctx context.Context, c string, refs []backup.DocumentRef) ([]int, error) {
 	ctx, err := r.Begin(ctx, backup.DownloadJob)
@@ -144,12 +158,16 @@ func (r *route) DocumentSizes(ctx context.Context, c string, refs []backup.Docum
 	}
 	return st.DocumentSizes(ctx, c, refs)
 }
-func (r *route) BeginUploadDC(ctx context.Context, dc int) (context.Context, func(), error) {
+func (r *route) BeginUploadDC(ctx context.Context, target backup.UploadTarget) (context.Context, func(), error) {
+	ctx, err := r.begin(ctx, backup.UploadJob, target.DC)
+	if err != nil {
+		return ctx, nil, err
+	}
 	st, err := r.resolve(ctx, backup.UploadJob)
 	if err != nil {
 		return ctx, nil, err
 	}
-	return st.BeginUploadDC(ctx, dc)
+	return st.BeginUploadDC(ctx, target)
 }
 
 func (r *route) Put(ctx context.Context, c, key, name string, size int64, data io.Reader) (backup.Receipt, error) {

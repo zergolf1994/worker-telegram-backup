@@ -72,7 +72,27 @@ func TestRandomPoolAndAccountAccess(t *testing.T) {
 	if len(seen) != 2 {
 		t.Fatal("fixed route", seen)
 	}
+	m.users[1].dc, m.users[2].dc, m.users[3].dc = 4, 5, 4
+	for _, tc := range []struct {
+		target int
+		want   int64
+	}{{4, 300}, {5, 200}} {
+		for range 24 {
+			ctx, err := r.begin(t.Context(), backup.UploadJob, tc.target)
+			if err != nil {
+				t.Fatal(err)
+			}
+			st, err := r.resolve(ctx, backup.UploadJob)
+			if err != nil || st.channels["source"].AccessHash != tc.want {
+				t.Fatal("wrong DC or permissions", err)
+			}
+		}
+	}
 	m.users[2].wait = time.Now().Add(time.Minute)
+	ctx4, err := r.begin(t.Context(), backup.UploadJob, 5)
+	if err != nil || ctx4.Value(pinKey{}).(pinned).user != m.users[3] {
+		t.Fatal("unavailable DC should still allow explicit trial with the eligible user", err)
+	}
 	m.users[3].state = "offline"
 	if _, err = r.Begin(t.Context(), backup.UploadJob); err == nil {
 		t.Fatal("ineligible writer")

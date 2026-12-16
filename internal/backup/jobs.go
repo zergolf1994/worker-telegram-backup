@@ -7,6 +7,7 @@ type Job string
 const (
 	UploadJob   Job = "upload"
 	DownloadJob Job = "download"
+	ReindexJob  Job = "reindex"
 	StreamJob   Job = "stream"
 	DeleteJob   Job = "delete"
 )

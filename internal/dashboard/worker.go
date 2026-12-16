@@ -46,6 +46,21 @@ func NewWorker(ctx context.Context, c config.Config, db *accounts.DB) (*Server, 
 // started until its previous client has stopped. Pending download tickets stay valid.
 func (d *Server) applyConfig(c config.Config, persist bool) error {
 	ctl := d.control
+	target := backup.UploadTarget{}
+	if c.Mode == "telegram" {
+		target = backup.UploadTarget{DC: c.UploadDC, MediaOnly: c.UploadMediaOnly}
+	}
+	// Changing only the upload route does not require reconnecting accounts.
+	previous := ctl.cfg
+	previous.UploadDC, previous.UploadMediaOnly = c.UploadDC, c.UploadMediaOnly
+	if persist && d.service != nil && previous == c {
+		if err := ctl.db.SaveWorker(c); err != nil {
+			return err
+		}
+		c.Version++
+		ctl.cfg, d.uploadTarget = c, target
+		return nil
+	}
 	var manager *tgstore.Manager
 	var service *backup.Service
 	var err error
@@ -71,6 +86,7 @@ func (d *Server) applyConfig(c config.Config, persist bool) error {
 	}
 	d.accounts = manager
 	d.service = service
+	d.uploadTarget = target
 	d.partSize = c.PartSize
 	d.parallelParts = c.DownloadParallelParts
 	ctl.cfg = c
@@ -85,6 +101,7 @@ func (d *Server) applyConfig(c config.Config, persist bool) error {
 func publicConfig(c config.Config) map[string]any {
 	return map[string]any{
 		"mode": c.Mode, "version": c.Version, "ready": c.Ready(), "hasApp": c.APIID > 0 && c.APIHash != "", "hasPhone": c.Phone != "",
+		"uploadDC": c.UploadDC, "uploadMediaOnly": c.UploadMediaOnly,
 		"partSizeMB": c.PartSize / 1000000, "downloadThreads": c.DownloadThreads,
 		"parallelParts": c.DownloadParallelParts, "maxThreads": c.DownloadMaxThreads,
 	}
@@ -103,6 +120,8 @@ func (d *Server) writeConfig(w http.ResponseWriter, r *http.Request) {
 	var p struct {
 		Version                                    int64
 		PartSizeMB                                 int64
+		UploadDC                                   *int
+		UploadMediaOnly                            *bool
 		DownloadThreads, ParallelParts, MaxThreads int
 		APIID                                      int
 		APIHash, Phone                             string
@@ -138,6 +157,19 @@ func (d *Server) writeConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c.PartSize = p.PartSizeMB * 1000000
+	if p.UploadDC != nil || p.UploadMediaOnly != nil {
+		if c.Mode != "telegram" {
+			fail(400, "การเลือก DC ใช้ได้ในโหมด Telegram")
+			return
+		}
+		if p.UploadDC != nil {
+			c.UploadDC = *p.UploadDC
+			c.UploadMediaOnly = false
+		}
+		if p.UploadMediaOnly != nil {
+			c.UploadMediaOnly = *p.UploadMediaOnly
+		}
+	}
 	c.DownloadThreads = p.DownloadThreads
 	c.DownloadParallelParts = p.ParallelParts
 	c.DownloadMaxThreads = p.MaxThreads

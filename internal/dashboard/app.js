@@ -57,10 +57,11 @@ function notice(message) {
   toastTimer = setTimeout(() => byId("toast").hidden = true, 4000);
 }
 
-async function api(url, method = "GET") {
+async function api(url, method = "GET", payload) {
   let res;
   const headers = method === "DELETE" && state.route ? { "X-Backup-Route": state.route } : {};
-  try { res = await fetch(url, { method, headers }); }
+  if (payload) headers["Content-Type"] = "application/json";
+  try { res = await fetch(url, { method, headers, body: payload ? JSON.stringify(payload) : undefined }); }
   catch { throw new Error("เชื่อมต่อไม่ได้ ตรวจว่า worker กำลังทำงานแล้วกดรีเฟรช"); }
   if (res.status === 204) return;
   const data = await res.json().catch(() => null);
@@ -379,37 +380,50 @@ function dcLabel() {
     state.currentDC > 0 ? "Telegram · DC" + state.currentDC : "Telegram";
 }
 
+let dcSubject, dcRequest = 0;
 async function inspectNetwork() {
+  const account = dcSubject, serial = ++dcRequest;
   const retry = byId("dc-refresh");
   const status = byId("dc-status");
-  if (retry.disabled) return;
   retry.disabled = true;
   status.classList.remove("error");
   status.textContent = "กำลังตรวจสอบ…";
-  byId("dc-current").textContent = state.currentDC ? dcName(state.currentDC) : "—";
+  const current = account ? account.dc : state.currentDC;
+  byId("dc-current").textContent = current ? dcName(current) : "—";
+  for (const field of ["nearest", "country"]) byId("dc-" + field).parentElement.hidden = !!account?.bot;
   for (const field of ["nearest", "country", "elapsed"]) byId("dc-" + field).textContent = "—";
   try {
-    const info = await api("/api/dc", "POST");
-    state.currentDC = info.current;
-    dcLabel();
+    const info = account ? await api("/api/accounts/dc", "POST", { id: account.id }) : await api("/api/dc", "POST");
+    if (serial !== dcRequest) return;
+    if (!account || account.id === state.mainAccount) {
+      state.currentDC = info.current;
+      dcLabel();
+    }
+    for (const field of ["nearest", "country"]) byId("dc-" + field).parentElement.hidden = !info.nearest;
     byId("dc-current").textContent = dcName(info.current);
     byId("dc-nearest").textContent = dcName(info.nearest);
     byId("dc-country").textContent = info.country || "—";
     byId("dc-elapsed").textContent = info.elapsedMs + " ms";
     status.textContent = "ตรวจเมื่อ " + dateFormat.format(new Date(info.checkedAt));
   } catch (err) {
+    if (serial !== dcRequest) return;
     status.classList.add("error");
     status.textContent = err.message;
-  } finally { retry.disabled = false; }
+  } finally { if (serial === dcRequest) retry.disabled = false; }
 }
 
-byId("dc-open").onclick = () => {
+function showAccountDC(account) {
+  dcSubject = account;
+  const subject = byId("dc-subject");
+  subject.hidden = !account;
+  subject.textContent = account ? (account.bot ? "Bot · " : "บัญชี · ") + account.name : "";
   const enabled = state.mode === "telegram";
   byId("dc-local").hidden = enabled;
   byId("dc-network").hidden = !enabled;
   byId("dc-dialog").showModal();
   if (enabled) inspectNetwork();
-};
+}
+byId("dc-open").onclick = () => showAccountDC(null);
 byId("dc-refresh").onclick = inspectNetwork;
 
 function dcParts(f) {
@@ -418,8 +432,8 @@ function dcParts(f) {
   return {ids, unknown:f.parts.length - known.length};
 }
 
-function uploadDCLabel(dc) {
-  return dc ? "เลือก DC" + dc : "Auto";
+function uploadDCLabel(dc, mediaOnly) {
+  return mediaOnly ? "Media-only DC4" : dc ? "DC" + dc : "Auto";
 }
 
 function storageDCLabel(ids, unknown) {
@@ -449,7 +463,7 @@ function addFileDC(f, meta, more, details) {
   const {ids, unknown} = dcParts(f);
   const loading = checkingDC.has(f.id);
   const mismatch = f.uploadDC > 0 && ids.some(id => id !== f.uploadDC);
-  const route = f.uploadDC ? uploadDCLabel(f.uploadDC) + " → " : "";
+  const route = f.uploadDC ? "เลือก " + uploadDCLabel(f.uploadDC, f.uploadMediaOnly) + " → " : "";
   const label = route + (ids.length ? storageDCLabel(ids, unknown) : "ตรวจ DC");
   const tag = button(loading ? "กำลังตรวจ…" : label, null, "dc-file", () => {
     if (!ids.length) checkFileDC(f);
@@ -463,7 +477,7 @@ function addFileDC(f, meta, more, details) {
   const summary = node("div", "dc-summary");
   const text = node("div");
   const location = ids.length ? ids.map(dcName).join(" / ") : f.dcCheckedAt ? "ไม่พบข้อมูล DC" : "ยังไม่ได้ตรวจ DC";
-  const target = f.uploadDC ? uploadDCLabel(f.uploadDC) : "อัปโหลดอัตโนมัติ";
+  const target = f.uploadDC ? "เลือก " + uploadDCLabel(f.uploadDC, f.uploadMediaOnly) : "อัปโหลดอัตโนมัติ";
   text.append(node("b", mismatch ? "mismatch" : "", target + " → " + (ids.length ? "Telegram รายงาน " : "") + location));
   let note = "อ่านเฉพาะข้อมูลข้อความใน Telegram";
   if (ids.length || f.dcCheckedAt) {
@@ -641,18 +655,35 @@ async function refresh() {
   }
 }
 
-function selectedUploadDC() {
-  return state.mode === "telegram" ? Number(byId("upload-dc").value) : 0;
+// A server can reject an upload before the browser finishes writing its body.
+// Recover the original result without sending the file a second time.
+async function recoverUpload(id, route) {
+  const headers = { "X-Upload-ID": id };
+  if (route) headers["X-Backup-Route"] = route;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 5000);
+  let result;
+  try {
+    const res = await fetch("/api/files/upload-result", { headers, signal: controller.signal });
+    if (res.ok) result = await res.json();
+  } catch {
+    // The Worker itself may be unreachable. Do not assume the upload failed.
+  } finally {
+    clearTimeout(timeout);
+  }
+  if (result?.state === "done") return;
+  throw new Error(result?.error || "การเชื่อมต่อขาดหาย ยังยืนยันผลไม่ได้ กรุณาตรวจรายการก่อนอัปโหลดซ้ำ");
 }
 
-function uploadOne(file, channel, partSizeMB, route, uploadDC) {
+function uploadOne(file, channel, partSizeMB, route) {
   return new Promise((resolve, reject) => {
     if (!file.size) return reject(new Error("ไฟล์ว่าง"));
     const xhr = activeUpload = new XMLHttpRequest();
     const query = new URLSearchParams({ name: file.name, channel });
-    if (uploadDC) query.set("uploadDC", String(uploadDC));
     if (partSizeMB) query.set("partSizeMB", partSizeMB);
     xhr.open("POST", "/api/files?" + query);
+    const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, "0")).join("");
+    xhr.setRequestHeader("X-Upload-ID", id);
     if (route) xhr.setRequestHeader("X-Backup-Route", route);
     xhr.setRequestHeader("Content-Type", "application/octet-stream");
     xhr.responseType = "json";
@@ -664,7 +695,10 @@ function uploadOne(file, channel, partSizeMB, route, uploadDC) {
     };
     xhr.onload = () => xhr.status === 201 ? resolve() :
       reject(new Error(xhr.response?.error || "อัปโหลดไม่สำเร็จ"));
-    xhr.onerror = () => reject(new Error("การเชื่อมต่อขาดหาย กรุณารีเฟรชรายการ"));
+    xhr.onerror = () => {
+      byId("percent").textContent = "กำลังตรวจผลจาก Worker…";
+      recoverUpload(id, route).then(resolve, reject);
+    };
     xhr.onabort = () => reject(new Error("ยกเลิกการอัปโหลดแล้ว"));
     xhr.send(file);
   });
@@ -676,12 +710,22 @@ function updateUploadControls() {
   byId("pick").disabled = disabled;
   partInput.disabled = sending;
   byId("upload-dc-control").hidden = state.mode !== "telegram";
-  byId("upload-dc").disabled = disabled || !!state.remoteSubmitting;
-  byId("upload-dc-note").hidden = !selectedUploadDC();
+  byId("upload-dc-control").disabled = sending || !!state.remoteSubmitting;
+  const dc = state.mode === "telegram" ? state.uploadDC : 0, note = byId("upload-dc-note");
+  byId("upload-dc-label").textContent = "DC อัปโหลด · " + uploadDCLabel(dc, state.uploadMediaOnly);
+  const ready = state.uploadDCs || [];
+  note.hidden = !dc;
+  const mismatch = dc && ready.length && ready.every(n => n > 0 && n !== dc);
+  note.classList.toggle("access-issue", !!mismatch);
+  if (mismatch) {
+    const list = [...new Set(ready)].sort().map(n => "DC" + n).join(" / ");
+    note.textContent = "บัญชีที่พร้อมอัปโหลดอยู่ " + list + " · Telegram อาจปฏิเสธการส่งไป DC" + dc + " โดยระบบจะไม่สลับ DC เอง";
+  } else if (dc) {
+    note.textContent = "เลือกบัญชีที่เชื่อมต่อ DC" + dc + " ก่อนถ้ามี · ตรวจ DC ที่ Telegram รายงานได้ใต้ชื่อไฟล์";
+  }
   byId("remote-submit").disabled = disabled || !!state.remoteSubmitting;
   byId("remote-url").disabled = sending || !!state.remoteSubmitting;
 }
-byId("upload-dc").onchange = updateUploadControls;
 
 async function enqueue(files) {
   if (!files.length || !state.mode) return;
@@ -690,7 +734,7 @@ async function enqueue(files) {
   if (!byId("queue").hidden) return notice("รอคิวปัจจุบันเสร็จก่อนเพิ่มไฟล์");
   if (!validSize()) return;
   const partSizeMB = partInput.value ? String(partInput.valueAsNumber) : "";
-  const uploadDC = selectedUploadDC();
+  const uploadDC = state.uploadDC, mediaOnly = state.uploadMediaOnly;
   const channel = state.channel;
   const errors = [];
   let done = 0;
@@ -700,12 +744,15 @@ async function enqueue(files) {
   warn();
   for (const [i, file] of files.entries()) {
     if (stopQueue) break;
-    if (state.route !== route) { errors.push("หยุดคิวเพราะบัญชีหรือแชนแนลเปลี่ยนไป"); break; }
+    if (state.route !== route || state.uploadDC !== uploadDC || state.uploadMediaOnly !== mediaOnly) {
+      errors.push("หยุดคิวเพราะบัญชี แชนแนล หรือ DC อัปโหลดเปลี่ยนไป");
+      break;
+    }
     byId("progress").value = 0;
-    byId("current").textContent = labels[channel] + (uploadDC ? " · DC" + uploadDC : "") + " · " + (i + 1) + "/" + files.length + "  " + file.name;
+    byId("current").textContent = labels[channel] + (uploadDC ? " · " + uploadDCLabel(uploadDC, mediaOnly) : "") + " · " + (i + 1) + "/" + files.length + "  " + file.name;
     byId("percent").textContent = "กำลังเริ่มอัปโหลด…";
     try {
-      await uploadOne(file, channel, partSizeMB, route, uploadDC);
+      await uploadOne(file, channel, partSizeMB, route);
       done++;
     } catch (err) { errors.push(file.name + " — " + err.message); }
     activeUpload = null;

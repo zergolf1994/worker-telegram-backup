@@ -48,7 +48,7 @@ func TestJobOncePerOperation(t *testing.T) {
 	if err = s.Delete(t.Context(), f.ID); err != nil {
 		t.Fatal(err)
 	}
-	want := []Job{UploadJob, StreamJob, DownloadJob, DownloadJob, DeleteJob}
+	want := []Job{UploadJob, StreamJob, DownloadJob, ReindexJob, DeleteJob}
 	if len(r.jobs) != len(want) {
 		t.Fatal(r.jobs)
 	}

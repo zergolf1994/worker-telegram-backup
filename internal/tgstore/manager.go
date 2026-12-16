@@ -45,6 +45,7 @@ type connection struct {
 	refreshing           bool
 	checked              int64
 	checkFailed          bool
+	storageIssues        map[int64]string
 	uploaded, downloaded int64
 }
 type Channel struct {
@@ -52,19 +53,21 @@ type Channel struct {
 	Title   string               `json:"title"`
 	Owner   bool                 `json:"owner"`
 	Admin   bool                 `json:"admin"`
+	CanPost bool                 `json:"canPost"`
 	Allowed accounts.Permissions `json:"allowed"`
 }
 type Status struct {
 	accounts.Account
-	State       string    `json:"state"`
-	DC          int       `json:"dc"`
-	Retry       int       `json:"retry"`
-	Channels    []Channel `json:"channels"`
-	Uploaded    int64     `json:"uploaded"`
-	Downloaded  int64     `json:"downloaded"`
-	Accessible  bool      `json:"accessible"`
-	Checked     int64     `json:"checked"`
-	CheckFailed bool      `json:"checkFailed"`
+	State         string           `json:"state"`
+	DC            int              `json:"dc"`
+	Retry         int              `json:"retry"`
+	Channels      []Channel        `json:"channels"`
+	Uploaded      int64            `json:"uploaded"`
+	Downloaded    int64            `json:"downloaded"`
+	Accessible    bool             `json:"accessible"`
+	Checked       int64            `json:"checked"`
+	CheckFailed   bool             `json:"checkFailed"`
+	StorageIssues map[int64]string `json:"storageIssues,omitempty"`
 }
 type Pool struct {
 	Upload   int `json:"upload"`
@@ -217,13 +220,13 @@ func (m *Manager) Snapshot() Snapshot {
 	result := Snapshot{Settings: m.selected, Users: []Status{}}
 	result.Settings.Roles = maps.Clone(m.selected.Roles)
 	for _, u := range m.users {
-		a := Status{Account: u.account, State: u.state, DC: u.dc, Channels: []Channel{}, Uploaded: u.uploaded, Downloaded: u.downloaded, Checked: u.checked, CheckFailed: u.checkFailed}
+		a := Status{Account: u.account, State: u.state, DC: u.dc, Channels: []Channel{}, Uploaded: u.uploaded, Downloaded: u.downloaded, Checked: u.checked, CheckFailed: u.checkFailed, StorageIssues: maps.Clone(u.storageIssues)}
 		if delay := time.Until(u.wait); delay > 0 {
 			a.Retry = int(delay/time.Second) + 1
 		}
 		for _, c := range u.channels {
 			_, admin := c.GetAdminRights()
-			a.Channels = append(a.Channels, Channel{ID: c.ID, Title: c.Title, Owner: c.Creator, Admin: admin, Allowed: capabilities(c)})
+			a.Channels = append(a.Channels, Channel{ID: c.ID, Title: c.Title, Owner: c.Creator, Admin: admin, CanPost: c.Creator || c.AdminRights.PostMessages, Allowed: capabilities(c)})
 		}
 		a.Accessible = u.state == "online" && !u.checkFailed && capabilities(u.channels[m.selected.Storage]).Download
 		sort.Slice(a.Channels, func(i, j int) bool { return a.Channels[i].ID < a.Channels[j].ID })
@@ -247,6 +250,9 @@ func (m *Manager) Snapshot() Snapshot {
 	return result
 }
 func displayName(u *tg.User) string {
+	if u.Bot && u.Username != "" {
+		return "@" + u.Username
+	}
 	if n := strings.TrimSpace(u.FirstName + " " + u.LastName); n != "" {
 		return n
 	}
@@ -285,6 +291,9 @@ func (m *Manager) connect(a accounts.Account) {
 				return ErrLogin
 			}
 			user := status.User
+			if user.Bot != a.Bot {
+				return ErrLogin
+			}
 			name := displayName(user)
 			if err = m.db.Identify(a.ID, user.ID, name); err != nil {
 				return err
@@ -293,11 +302,19 @@ func (m *Manager) connect(a accounts.Account) {
 			u.account.Name = name
 			u.account.UserID = user.ID
 			m.mu.Unlock()
-			channels, err := discover(init, cli)
-			if err != nil {
-				return err
+			storage := m.Selected().Storage
+			var channels map[int64]*tg.Channel
+			var checkErr error
+			var issues map[int64]string
+			if user.Bot {
+				channels, issues, checkErr = botStorage(init, cli.API(), user.ID, storage, nil)
+			} else {
+				channels, err = discover(init, cli)
+				if err != nil {
+					return err
+				}
+				checkErr = checkStorage(init, cli.API(), channels, storage)
 			}
-			checkErr := checkStorage(init, cli.API(), channels, m.Selected().Storage)
 			done()
 			limit := m.cfg.DownloadMaxThreads
 			store := &Store{client: cli, watch: watch, threads: m.cfg.DownloadThreads, limit: limit, restores: downloader.NewScheduler(downloader.SchedulerOptions{Start: limit, Max: limit})}
@@ -306,6 +323,7 @@ func (m *Manager) connect(a accounts.Account) {
 			u.store = store
 			u.checked = time.Now().Unix()
 			u.checkFailed = checkErr != nil
+			u.storageIssues = issues
 			u.channels = channels
 			u.state = "online"
 			u.dc = dc
@@ -351,18 +369,42 @@ func (m *Manager) refresh(ctx context.Context, id, storage int64) error {
 	}
 	u.refreshing = true
 	cli := u.store.client
+	isBot, selected := u.account.Bot, m.selected.Storage
+	botID, previous := u.account.UserID, u.channels
 	m.mu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
-	channels, err := discover(ctx, cli)
-	if err == nil {
-		err = checkStorage(ctx, cli.API(), channels, storage)
+	var channels map[int64]*tg.Channel
+	var err error
+	var issues map[int64]string
+	if isBot {
+		channels, issues, err = botStorage(ctx, cli.API(), botID, storage, previous[storage])
+		// Probe the active destination independently of a new, unsaved selection.
+		if selected > 0 && selected != storage {
+			if err == nil {
+				active, activeIssues, activeErr := botStorage(ctx, cli.API(), botID, selected, previous[selected])
+				maps.Copy(channels, active)
+				maps.Copy(issues, activeIssues)
+				err = activeErr
+			} else if previous[selected] != nil {
+				channels[selected] = previous[selected]
+			}
+		}
+	} else {
+		channels, err = discover(ctx, cli)
+		if err == nil {
+			err = checkStorage(ctx, cli.API(), channels, storage)
+		}
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	u.refreshing = false
+	if dc := cli.Config().ThisDC; dc > 0 {
+		u.dc = dc
+	}
 	u.checkFailed = err != nil
-	if err == nil {
+	u.storageIssues = issues
+	if err == nil || isBot {
 		u.channels = channels
 		u.checked = time.Now().Unix()
 	}

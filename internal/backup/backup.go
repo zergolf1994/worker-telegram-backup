@@ -56,19 +56,20 @@ type Part struct {
 }
 
 type File struct {
-	UploadDC     int       `json:"uploadDC,omitempty"` // Requested upload route. Only Part.DCID describes the saved document.
-	UploaderID   int64     `json:"uploaderId,omitempty"`
-	UploaderName string    `json:"uploaderName,omitempty"`
-	DCCheckedAt  string    `json:"dcCheckedAt,omitempty"`
-	ID           string    `json:"id"`
-	Channel      string    `json:"channel"`
-	Name         string    `json:"name"`
-	Size         int64     `json:"size"`
-	SHA256       string    `json:"sha256"`
-	Created      time.Time `json:"created"`
-	Parts        []Part    `json:"parts"`
-	State        string    `json:"state"`
-	ManifestID   int64     `json:"manifestId,omitempty"`
+	UploadDC        int       `json:"uploadDC,omitempty"` // Requested upload route. Only Part.DCID describes the saved document.
+	UploadMediaOnly bool      `json:"uploadMediaOnly,omitempty"`
+	UploaderID      int64     `json:"uploaderId,omitempty"`
+	UploaderName    string    `json:"uploaderName,omitempty"`
+	DCCheckedAt     string    `json:"dcCheckedAt,omitempty"`
+	ID              string    `json:"id"`
+	Channel         string    `json:"channel"`
+	Name            string    `json:"name"`
+	Size            int64     `json:"size"`
+	SHA256          string    `json:"sha256"`
+	Created         time.Time `json:"created"`
+	Parts           []Part    `json:"parts"`
+	State           string    `json:"state"`
+	ManifestID      int64     `json:"manifestId,omitempty"`
 }
 
 func (f File) PartName(number int) string {
@@ -88,7 +89,7 @@ func validInput(channel, name string, size int64) bool {
 }
 
 func (f File) validate() error {
-	if f.UploadDC < 0 || f.UploadDC > 5 {
+	if !(UploadTarget{DC: f.UploadDC, MediaOnly: f.UploadMediaOnly}).Valid() {
 		return ErrInvalid
 	}
 	if !validID.MatchString(f.ID) || !validInput(f.Channel, f.Name, f.Size) || len(f.Parts) > MaxParts {
@@ -222,35 +223,41 @@ func (s *Service) Upload(ctx context.Context, channel, name string, size int64, 
 
 // UploadWithPartSize keeps the per-request setting independent of concurrent uploads.
 func (s *Service) UploadWithPartSize(ctx context.Context, channel, name string, size, partSize int64, src io.Reader) (File, error) {
-	return s.UploadToDC(ctx, channel, name, size, partSize, 0, src)
+	return s.UploadToDC(ctx, channel, name, size, partSize, UploadTarget{}, src)
 }
 
 // UploadToDC binds a single account and target to the file, including its manifest.
 // Zero keeps the normal uploader. An explicit choice must never fall back to it.
-func (s *Service) UploadToDC(ctx context.Context, channel, name string, size, partSize int64, dc int, src io.Reader) (File, error) {
+func (s *Service) UploadToDC(ctx context.Context, channel, name string, size, partSize int64, target UploadTarget, src io.Reader) (File, error) {
 	if !validInput(channel, name, size) || partSize < 1 || partSize > 1900<<20 || (size-1)/partSize >= MaxParts {
 		return File{}, ErrInvalid
 	}
-	if !s.ValidUploadDC(dc) {
+	if !s.ValidUploadDC(target) {
 		return File{}, ErrInvalid
 	}
-	ctx, err := s.begin(ctx, UploadJob)
+	var err error
+	var release func()
+	if target.DC == 0 {
+		ctx, err = s.begin(ctx, UploadJob)
+	} else {
+		// The route must see the DC before pinning the uploader.
+		ctx, release, err = s.store.(uploadDCProvider).BeginUploadDC(ctx, target)
+	}
 	if err != nil {
 		return File{}, err
 	}
-	if dc != 0 {
-		var release func()
-		ctx, release, err = s.store.(uploadDCProvider).BeginUploadDC(ctx, dc)
-		if err != nil {
-			return File{}, err
-		}
+	if release != nil {
 		defer release()
 	}
 	var nonce [16]byte
 	if _, err := rand.Read(nonce[:]); err != nil {
 		return File{}, err
 	}
-	f := File{ID: hex.EncodeToString(nonce[:]), Channel: channel, Name: name, Size: size, Created: time.Now().UTC(), State: "incomplete", Parts: []Part{}, UploadDC: dc}
+	f := File{
+		ID: hex.EncodeToString(nonce[:]), Channel: channel, Name: name, Size: size,
+		Created: time.Now().UTC(), State: "incomplete", Parts: []Part{},
+		UploadDC: target.DC, UploadMediaOnly: target.MediaOnly,
+	}
 	if a, ok := ctx.Value(uploaderKey{}).(uploader); ok {
 		f.UploaderID = a.id
 		f.UploaderName = a.name
@@ -406,7 +413,7 @@ func (s *Service) remove(ctx context.Context, f File) error {
 
 // Reindex runs offline from the CLI, before starting the HTTP server.
 func (s *Service) Reindex(ctx context.Context) error {
-	ctx, err := s.begin(ctx, DownloadJob)
+	ctx, err := s.begin(ctx, ReindexJob)
 	if err != nil {
 		return err
 	}

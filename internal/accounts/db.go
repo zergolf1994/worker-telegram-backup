@@ -25,6 +25,7 @@ type Account struct {
 	ID     int64  `json:"id"`
 	UserID int64  `json:"userId"`
 	Name   string `json:"name"`
+	Bot    bool   `json:"bot"`
 }
 type DB struct {
 	*sql.DB
@@ -60,20 +61,43 @@ func Open(dir string) (*DB, error) {
 func (db *DB) init() error {
 	_, err := db.Exec(`PRAGMA busy_timeout=5000;
  CREATE TABLE IF NOT EXISTS accounts(
- id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER UNIQUE, name TEXT NOT NULL, session BLOB NOT NULL);
+ id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER UNIQUE, name TEXT NOT NULL, session BLOB NOT NULL,
+ is_bot INTEGER NOT NULL DEFAULT 0);
  CREATE TABLE IF NOT EXISTS settings(
  singleton INTEGER PRIMARY KEY CHECK(singleton=1), upload INTEGER NOT NULL, download INTEGER NOT NULL,
  source INTEGER NOT NULL, processed INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS metadata(key TEXT PRIMARY KEY, value BLOB NOT NULL);
  CREATE TABLE IF NOT EXISTS worker_config(singleton INTEGER PRIMARY KEY CHECK(singleton=1),
  version INTEGER NOT NULL, part_bytes INTEGER NOT NULL, threads INTEGER NOT NULL,
- parallel_parts INTEGER NOT NULL, max_threads INTEGER NOT NULL, credentials BLOB NOT NULL);
+ parallel_parts INTEGER NOT NULL, max_threads INTEGER NOT NULL, credentials BLOB NOT NULL,
+ upload_dc INTEGER NOT NULL DEFAULT 0, upload_media_only INTEGER NOT NULL DEFAULT 0);
  CREATE TABLE IF NOT EXISTS storage(singleton INTEGER PRIMARY KEY CHECK(singleton=1),
  channel_id INTEGER NOT NULL, main_account INTEGER NOT NULL, revision INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS account_roles(account_id INTEGER PRIMARY KEY, upload INTEGER NOT NULL,
  download INTEGER NOT NULL, stream INTEGER NOT NULL, can_delete INTEGER NOT NULL);`)
 	if err != nil {
 		return err
+	}
+	// Upgrade existing installations without rewriting credentials or sessions.
+	var botColumn bool
+	if err = db.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_table_info('accounts') WHERE name='is_bot')").Scan(&botColumn); err != nil {
+		return err
+	}
+	if !botColumn {
+		if _, err = db.Exec("ALTER TABLE accounts ADD COLUMN is_bot INTEGER NOT NULL DEFAULT 0"); err != nil {
+			return err
+		}
+	}
+	for _, column := range []string{"upload_dc", "upload_media_only"} {
+		var present bool
+		if err = db.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_table_info('worker_config') WHERE name=?)", column).Scan(&present); err != nil {
+			return err
+		}
+		if !present {
+			if _, err = db.Exec("ALTER TABLE worker_config ADD COLUMN " + column + " INTEGER NOT NULL DEFAULT 0"); err != nil {
+				return err
+			}
+		}
 	}
 	var check []byte
 	err = db.QueryRow("SELECT value FROM metadata WHERE key='keycheck'").Scan(&check)
@@ -151,11 +175,11 @@ func requireOne(r sql.Result) error {
 	}
 	return nil
 }
-func (db *DB) add(tx *sql.Tx, uid int64, name string, data []byte) (int64, error) {
+func (db *DB) add(tx *sql.Tx, account Account, data []byte) (int64, error) {
 	if len(data) == 0 {
 		return 0, errors.New("empty session")
 	}
-	res, err := tx.Exec("INSERT INTO accounts(user_id,name,session) VALUES(NULLIF(?,0),?,X'')", uid, name)
+	res, err := tx.Exec("INSERT INTO accounts(user_id,name,is_bot,session) VALUES(NULLIF(?,0),?,?,X'')", account.UserID, account.Name, account.Bot)
 	if err != nil {
 		return 0, err
 	}
@@ -167,7 +191,10 @@ func (db *DB) add(tx *sql.Tx, uid int64, name string, data []byte) (int64, error
 	return id, err
 }
 func (db *DB) Add(uid int64, name string, data []byte) (int64, error) {
-	if uid <= 0 {
+	return db.AddAccount(Account{UserID: uid, Name: name}, data)
+}
+func (db *DB) AddAccount(account Account, data []byte) (int64, error) {
+	if account.UserID <= 0 {
 		return 0, errors.New("invalid account")
 	}
 	tx, err := db.Begin()
@@ -175,7 +202,7 @@ func (db *DB) Add(uid int64, name string, data []byte) (int64, error) {
 		return 0, err
 	}
 	defer tx.Rollback()
-	id, err := db.add(tx, uid, name, data)
+	id, err := db.add(tx, account, data)
 	if err != nil {
 		return 0, err
 	}
@@ -207,7 +234,7 @@ func (db *DB) Forget(id int64) error {
 	return tx.Commit()
 }
 func (db *DB) List() ([]Account, error) {
-	rows, err := db.Query("SELECT id,COALESCE(user_id,0),name FROM accounts ORDER BY id")
+	rows, err := db.Query("SELECT id,COALESCE(user_id,0),name,is_bot FROM accounts ORDER BY id")
 	if err != nil {
 		return nil, err
 	}
@@ -215,7 +242,7 @@ func (db *DB) List() ([]Account, error) {
 	var users []Account
 	for rows.Next() {
 		var a Account
-		if err = rows.Scan(&a.ID, &a.UserID, &a.Name); err != nil {
+		if err = rows.Scan(&a.ID, &a.UserID, &a.Name, &a.Bot); err != nil {
 			return nil, err
 		}
 		users = append(users, a)
@@ -263,7 +290,7 @@ func (db *DB) Import(source, processed int64) error {
 	}
 	defer tx.Rollback()
 	if data != nil {
-		id, err := db.add(tx, 0, "บัญชีเดิม", data)
+		id, err := db.add(tx, Account{Name: "บัญชีเดิม"}, data)
 		if err != nil {
 			return err
 		}

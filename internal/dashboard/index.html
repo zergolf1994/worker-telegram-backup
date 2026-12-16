@@ -23,6 +23,7 @@
     <symbol id="i-dc" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/><path d="M7 6.5h.1M7 17.5h.1M15 6.5h2M15 17.5h2"/></symbol>
     <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5a1 1 0 0 1 1.5-.86l11 7.5a1 1 0 0 1 0 1.72l-11 7.5A1 1 0 0 1 7 19.5z" fill="currentColor" stroke="none"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-bot" viewBox="0 0 24 24"><path d="M12 7V3H9M3 12H1m22 0h-2M8 12v2m8-2v2m-7 4h6"/><rect x="3" y="7" width="18" height="14" rx="4"/></symbol>
     <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></symbol>
     <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 10a9 9 0 0 0-16-4L3 9m0-6v6h6M3 14a9 9 0 0 0 16 4l2-3m0 6v-6h-6"/></symbol>
     <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
@@ -65,7 +66,21 @@
           </div>
         </div>
         <div class="setup-section">
-          <h2>การแบ่งไฟล์และดาวน์โหลด</h2>
+          <h2>การโอนไฟล์</h2>
+          <div id="worker-upload-route" hidden>
+            <label for="setting-upload-dc">DC อัปโหลด
+              <select id="setting-upload-dc" aria-describedby="setting-dc-note">
+                <option value="0">Auto · ตามบัญชี</option>
+                <option value="1">DC1 · ไมอามี</option>
+                <option value="2">DC2 · อัมสเตอร์ดัม</option>
+                <option value="3">DC3 · ไมอามี</option>
+                <option value="4">DC4 · อัมสเตอร์ดัม</option>
+                <option value="media4">Media-only DC4 · ทดลอง</option>
+                <option value="5">DC5 · สิงคโปร์</option>
+              </select>
+            </label>
+            <p class="note" id="setting-dc-note" aria-live="polite"></p>
+          </div>
           <div class="transfer-fields">
             <label>ขนาดต่อส่วน (MB)<input id="setting-size" type="number" required min="1" max="1900"><span>1–1,900 MB</span></label>
             <label>เธรดต่อส่วน<input id="setting-threads" type="number" required min="1" max="4"><span>1–4 เธรด</span></label>
@@ -82,6 +97,7 @@
       <div id="setup-login" hidden>
         <div class="login-choices">
           <button id="setup-qr" class="primary">เข้าสู่ระบบด้วย QR</button>
+          <button id="setup-bot"><svg class="icon"><use href="#i-bot"/></svg>ใช้ Bot Token</button>
           <button id="setup-phone" hidden>ขอรหัสจาก Telegram</button>
         </div>
         <p class="note">หลังยืนยันตัวตนแล้ว เลือกแชนแนล Storage และงานที่อนุญาตให้บัญชีนี้ทำ</p>
@@ -107,19 +123,12 @@
     </nav>
     <div class="row upload-target">
       <div id="destination"></div>
-      <label id="upload-dc-control" for="upload-dc" hidden>
-        DC อัปโหลด
-        <select id="upload-dc" aria-describedby="upload-dc-note">
-          <option value="0">Auto · ตามบัญชี</option>
-          <option value="1">DC1 · ไมอามี</option>
-          <option value="2">DC2 · อัมสเตอร์ดัม</option>
-          <option value="3">DC3 · ไมอามี</option>
-          <option value="4">DC4 · อัมสเตอร์ดัม</option>
-          <option value="5">DC5 · สิงคโปร์</option>
-        </select>
-      </label>
+      <button type="button" id="upload-dc-control" class="quiet" title="แก้ไขในตั้งค่า Worker" hidden>
+        <svg class="icon" aria-hidden="true"><use href="#i-dc"/></svg>
+        <span id="upload-dc-label"></span>
+      </button>
     </div>
-    <p id="upload-dc-note" hidden>ทดลองส่งไป DC ที่เลือกทั้งไฟล์จากเครื่องและ URL · Telegram อาจปฏิเสธหรือเก็บไฟล์ที่ DC อื่น</p>
+    <p id="upload-dc-note" hidden></p>
     <section id="drop">
       <svg class="upload-art" viewBox="0 0 94 82" aria-hidden="true">
         <g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="2">
@@ -228,6 +237,7 @@
     </div>
     <p id="dc-local" hidden>โหมดทดลองเก็บไฟล์ในเครื่อง จึงไม่มีข้อมูล DC หากต้องการตรวจ ให้เปิด Worker ในโหมด Telegram</p>
     <div id="dc-network" hidden>
+      <p id="dc-subject" class="note" hidden></p>
       <dl class="dc-facts">
         <div><dt>DC ที่บัญชีเชื่อมต่อ</dt><dd id="dc-current">—</dd></div>
         <div><dt>DC ที่ใกล้ Worker</dt><dd id="dc-nearest">—</dd></div>
@@ -248,7 +258,22 @@
       <label>Storage · แชนแนลส่วนตัว<select id="storage-select" aria-label="แชนแนล Storage"></select></label>
       <button id="check-access"><svg class="icon"><use href="#i-refresh"/></svg>ตรวจสิทธิ์</button>
     </div>
-    <div class="row account-head"><h3 id="account-count">บัญชี Telegram</h3><div class="add-actions"><button id="add-phone" hidden>ใช้เบอร์ที่บันทึก</button><button id="add-account"><svg class="icon"><use href="#i-plus"/></svg>เพิ่มบัญชีด้วย QR</button></div></div>
+    <details id="bot-storage" hidden>
+      <summary>ระบุ Channel ID สำหรับ Bot</summary>
+      <p class="note">ใช้เมื่อไม่มีแชนแนลให้เลือก เพิ่ม Bot เป็นผู้ดูแลแล้วตรวจสิทธิ์ด้วยหมายเลขแชนแนล</p>
+      <form id="bot-storage-form">
+        <input type="text" id="bot-channel-id" required inputmode="text" maxlength="20" placeholder="Channel ID หรือ -100…" aria-label="Channel ID ของ Storage" autocomplete="off">
+        <button type="submit">ตรวจแชนแนล</button>
+      </form>
+    </details>
+    <div class="row account-head">
+      <h3 id="account-count">บัญชี Telegram</h3>
+      <div class="add-actions">
+        <button id="add-phone" hidden>ใช้เบอร์ที่บันทึก</button>
+        <button id="add-account"><svg class="icon"><use href="#i-plus"/></svg>เพิ่มบัญชีด้วย QR</button>
+        <button id="add-bot"><svg class="icon"><use href="#i-bot"/></svg>เพิ่ม Bot</button>
+      </div>
+    </div>
     <div id="account-list"></div>
     <form id="routing">
       <div id="pool-summary"></div>
@@ -262,6 +287,13 @@
     <p id="qr-hint">เปิด Telegram บนมือถือด้วยบัญชีที่ต้องการเพิ่ม ไปที่ <b>ตั้งค่า → อุปกรณ์ → เชื่อมต่ออุปกรณ์เดสก์ท็อป</b> แล้วสแกน QR นี้</p>
     <img id="login-qr" hidden alt="QR สำหรับเข้าสู่ระบบ Telegram">
     <p id="login-status" role="status"></p>
+    <form id="login-bot" autocomplete="off" hidden>
+      <label for="bot-token">Bot Token จาก <a href="https://t.me/BotFather" target="_blank" rel="noreferrer">@BotFather</a></label>
+      <input id="bot-token" type="password" required maxlength="276" autocomplete="new-password" spellcheck="false" autocapitalize="none" placeholder="123456789:AA…" aria-describedby="bot-note">
+      <p class="note" id="bot-note">ใช้ Token เพื่อเข้าสู่ระบบครั้งนี้เท่านั้น Worker จะเก็บเซสชันที่เข้ารหัสไว้ใน SQLite</p>
+      <p class="error" id="bot-http-warning" hidden>การเชื่อมต่อ HTTP นี้ไม่เข้ารหัส ควรเปิดผ่าน localhost หรือ HTTPS ก่อนกรอก Token</p>
+      <button class="primary" type="submit"><svg class="icon"><use href="#i-bot"/></svg>เข้าสู่ระบบด้วย Bot Token</button>
+    </form>
     <form id="login-2fa" hidden>
       <input id="login-password" type="password" required autocomplete="off" aria-label="รหัสผ่าน 2FA" placeholder="รหัสผ่าน 2FA ของ Telegram">
       <button type="submit" class="primary">ยืนยัน</button>

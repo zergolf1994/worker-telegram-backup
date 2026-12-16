@@ -11,6 +11,8 @@ import (
 	"github.com/gotd/td/telegram"
 	"github.com/gotd/td/tg"
 	"github.com/gotd/td/tgerr"
+
+	"worker-telegram-backup/internal/backup"
 )
 
 type testDCPool struct {
@@ -87,12 +89,12 @@ func TestExplicitUploadDC(t *testing.T) {
 				}
 				return nil
 			}))
-			conn, close, err := openUploadDC(t.Context(), tc.target, 5, nil, func(_ context.Context, id int, n int64) (telegram.CloseInvoker, error) {
+			conn, close, err := openUploadDC(t.Context(), backup.UploadTarget{DC: tc.target}, 5, nil, func(_ context.Context, id int, n int64) (telegram.CloseInvoker, error) {
 				if id != tc.target || n < 1 {
 					t.Fatal(id, n)
 				}
 				return pool, nil
-			})
+			}, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -117,11 +119,20 @@ func TestExplicitUploadDC(t *testing.T) {
 
 func TestUploadDCConnectionError(t *testing.T) {
 	underlying := errors.New("sensitive connection details")
-	_, release, err := openUploadDC(t.Context(), 4, 5, nil, func(context.Context, int, int64) (telegram.CloseInvoker, error) {
+	_, release, err := openUploadDC(t.Context(), backup.UploadTarget{DC: 4}, 5, nil, func(context.Context, int, int64) (telegram.CloseInvoker, error) {
 		return nil, underlying
-	})
+	}, nil)
 	if release != nil || !errors.Is(err, underlying) || !strings.Contains(err.Error(), "DC4") || strings.Contains(err.Error(), "sensitive") {
 		t.Fatal(err)
+	}
+}
+
+func TestUploadDCMigrateHint(t *testing.T) {
+	err := (&dcUpload{id: 4}).failure("อัปโหลดข้อมูล", tgerr.New(303, "USER_MIGRATE_5"))
+	for _, s := range []string{"DC4", "USER_MIGRATE_5", "DC5", "Auto"} {
+		if !strings.Contains(err.Error(), s) {
+			t.Fatalf("missing %q in %v", s, err)
+		}
 	}
 }
 
@@ -143,7 +154,7 @@ func TestLargeUploadDC(t *testing.T) {
 		}
 		return nil
 	}}
-	ctx, release, err := openUploadDC(t.Context(), 4, 5, nil, func(context.Context, int, int64) (telegram.CloseInvoker, error) { return pool, nil })
+	ctx, release, err := openUploadDC(t.Context(), backup.UploadTarget{DC: 4}, 5, nil, func(context.Context, int, int64) (telegram.CloseInvoker, error) { return pool, nil }, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

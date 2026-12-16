@@ -23,6 +23,7 @@
     byId("account-error").hidden = !text;
   }
   const channel = (a, id) => a.channels.find(c => c.id === id);
+  const storageIssue = (a, id) => a.storageIssues?.[id] || "";
   const available = a => a.state === "online" && !a.checkFailed;
   const can = (a, job) => available(a) && !!channel(a, draft.storage)?.allowed[job];
 
@@ -45,6 +46,8 @@
     save.disabled = saving || checking || !draft.storage || !draft.main || !enabled;
     check.disabled = checking || saving || !snapshot.accounts.length;
     storage.disabled = checking || saving;
+    byId("bot-storage-form").querySelector("button").disabled = checking || saving ||
+      !snapshot.accounts.some(a => a.bot && a.state === "online" && !a.retry);
     byId("access-hint").textContent = !snapshot.accounts.length
       ? "เริ่มด้วยการเพิ่มบัญชี Telegram แล้วเลือกแชนแนลส่วนตัวที่ปิดการลบอัตโนมัติ"
       : !draft.storage ? "เลือกแชนแนลส่วนตัวที่ปิดการลบอัตโนมัติ แล้วเลือกงานที่ต้องการให้แต่ละบัญชีทำ"
@@ -52,7 +55,8 @@
       : "สุ่มบัญชีที่พร้อมเมื่อเริ่มงาน ใช้บัญชีเดียวตลอดทุกส่วนของไฟล์ บัญชีหลักใช้ตรวจ DC และจะรับเฉพาะงานที่เปิดไว้";
   }
   async function action(path, a, trigger) {
-    if (path === "forget" && !confirm("นำ " + a.name + " ออกจาก Worker ในเครื่องนี้ใช่ไหม? ไฟล์ใน Telegram ยังคงอยู่ หากต้องการเพิกถอนเซสชัน ให้ไปที่อุปกรณ์ใน Telegram")) return;
+    if (path === "forget" && !confirm("นำ " + a.name + " ออกจาก Worker ในเครื่องนี้ใช่ไหม? ไฟล์ใน Telegram ยังคงอยู่" +
+      (a.bot ? "" : " หากต้องการเพิกถอนเซสชัน ให้ไปที่อุปกรณ์ใน Telegram"))) return;
     trigger.disabled = true;
     message();
     try {
@@ -65,11 +69,13 @@
   function entry(a) {
     const main = a.id === draft.main;
     const ch = channel(a, draft.storage);
+    const issue = storageIssue(a, draft.storage);
     const row = node("section", "account-entry" + (main ? " is-main" : ""));
     row.dataset.account = a.id;
     const identity = node("div", "identity-line");
     const name = node("div", "account-name");
     name.append(node("bdi", "", a.name), node("span", "account-id", a.userId || "#" + a.id));
+    if (a.bot) name.append(node("span", "bot-badge", "Bot"));
     if (main) name.append(node("span", "main-badge", "บัญชีหลัก"));
     const tools = node("div", "account-tools");
     const primary = node("label", "main-choice");
@@ -86,9 +92,9 @@
     reload.title = "รีเฟรช " + a.name;
     reload.setAttribute("aria-label", reload.title);
     reload.disabled = checking || a.retry > 0 || a.state === "connecting";
-    if (a.state === "expired") tools.append(button("เข้าสู่ระบบ", "", "", begin));
+    if (a.state === "expired") tools.append(button("เข้าสู่ระบบ", "", "", () => begin(a.bot ? "bot" : "start")));
     else tools.append(reload);
-    if (!main && a.id !== snapshot.settings.main) {
+    if (a.id !== snapshot.settings.main) {
       const remove = button("นำออก", "", "quiet", () => action("forget", a, remove));
       tools.append(remove);
     }
@@ -102,6 +108,10 @@
     tag.title = a.checked ? "ตรวจล่าสุด " + new Date(a.checked * 1000).toLocaleTimeString("th-TH") : "";
     status.append(tag, node("span", a.retry ? "access-issue" : "", a.retry ? "รอ " + a.retry + " วินาที" :
       states[a.state] + (a.dc ? " · DC" + a.dc : "")), node("span", "account-rate"));
+    const inspect = button("ตรวจ DC", "dc", "account-dc", () => showAccountDC(a));
+    inspect.disabled = a.state !== "online" || !!a.retry;
+    inspect.setAttribute("aria-label", "ตรวจ DC ของ " + a.name);
+    status.insertBefore(inspect, status.lastElementChild);
     const grid = node("div", "role-grid");
     for (const [key, text] of Object.entries(jobs)) {
       const wrapper = node("label");
@@ -121,9 +131,15 @@
       grid.append(wrapper);
     }
     row.append(identity, status, grid);
-    if (draft.storage && available(a) && (!ch || !ch.allowed.upload)) row.append(node("div", "role-note", !ch
-      ? "ตรวจว่าเป็นสมาชิกแชนแนลส่วนตัวและปิดการลบอัตโนมัติ จากนั้นกดตรวจสิทธิ์"
-      : "การอัปโหลดต้องมีสิทธิ์โพสต์และลบข้อความ เพื่อเก็บกวาดส่วนที่ส่งไม่ครบ"));
+    if (draft.storage && issue) {
+      row.append(node("div", "role-note", issue));
+    } else if (draft.storage && available(a) && (!ch || !ch.allowed.upload)) {
+      const reason = !ch ? "ตรวจว่าเป็นสมาชิกแชนแนลส่วนตัวและปิดการลบอัตโนมัติ จากนั้นกดตรวจสิทธิ์"
+        : ch.allowed.delete ? "ยังขาดสิทธิ์โพสต์ (Post Messages) สำหรับอัปโหลด"
+        : ch.canPost ? "ยังขาดสิทธิ์ลบ (Delete Messages of Others) สำหรับอัปโหลด"
+        : "การอัปโหลดต้องมีสิทธิ์โพสต์และลบข้อความ เพื่อเก็บกวาดส่วนที่ส่งไม่ครบ";
+      row.append(node("div", "role-note", reason));
+    }
     return row;
   }
   function renderAccounts(reset) {
@@ -145,8 +161,9 @@
     }
     storage.value = draft.storage ? String(draft.storage) : "";
     byId("account-count").textContent = "บัญชี Telegram · " + snapshot.accounts.length;
+    byId("bot-storage").hidden = !snapshot.accounts.some(a => a.bot);
     const signature = JSON.stringify([draft.main, draft.storage, saving, checking, snapshot.accounts.map(
-      a => [a.id, a.name, a.userId, a.state, a.retry, a.dc, a.checked, a.checkFailed, channel(a, draft.storage)])]);
+      a => [a.id, a.bot, a.name, a.userId, a.state, a.retry, a.dc, a.checked, a.checkFailed, storageIssue(a, draft.storage), channel(a, draft.storage)])]);
     if (signature !== rendered) {
       byId("account-list").replaceChildren(...snapshot.accounts.map(entry));
       rendered = signature;
@@ -175,6 +192,9 @@
     const changed = JSON.stringify(snapshot.pool) !== JSON.stringify(state.pool);
     state.pool = snapshot.pool;
     state.canWrite = snapshot.canWrite;
+    state.uploadDCs = snapshot.accounts.filter(a => available(a) && !a.retry &&
+      s.roles[a.id]?.upload && channel(a, s.storage)?.allowed.upload).map(a => a.dc);
+    state.mainAccount = s.main;
     state.currentDC = user(s.main)?.dc || 0;
     if (changed) render();
     dcLabel();
@@ -189,7 +209,8 @@
     try {
       await post("check", { storage: draft.storage });
       await sync(true, true);
-      if (snapshot.accounts.some(a => !available(a) || a.retry)) message("ตรวจได้เฉพาะบัญชีออนไลน์ที่ไม่ติดเวลารอ ลองตรวจอีกครั้งเมื่อบัญชีพร้อม");
+      if (snapshot.accounts.some(a => storageIssue(a, draft.storage))) message("พบปัญหาการเข้าถึง ดูรายละเอียดใต้บัญชีที่มีปัญหา");
+      else if (snapshot.accounts.some(a => !available(a) || a.retry)) message("ตรวจได้เฉพาะบัญชีออนไลน์ที่ไม่ติดเวลารอ ลองตรวจอีกครั้งเมื่อบัญชีพร้อม");
       else notice("ตรวจสิทธิ์กับ Telegram แล้ว");
     } catch (e) { message(e.message); }
     finally {
@@ -199,6 +220,26 @@
     }
   }
   check.onclick = checkAll;
+  byId("bot-storage-form").onsubmit = async event => {
+    event.preventDefault();
+    if (checking || saving) return;
+    const raw = byId("bot-channel-id").value.trim();
+    let id = /^-?\d+$/.test(raw) ? Number(raw) : NaN;
+    if (id < -1000000000000) id = -id - 1000000000000;
+    if (!Number.isSafeInteger(id) || id <= 0 || id >= 1e12)
+      return message("กรอก Channel ID เป็นตัวเลข เช่น 1234567890 หรือ -1001234567890");
+    if (draft.storage !== id) {
+      draft.storage = id;
+      draft.roles = id === snapshot.settings.storage ? structuredClone(snapshot.settings.roles) : {};
+    }
+    await checkAll();
+    if (snapshot.accounts.some(a => a.bot && available(a) && channel(a, id))) {
+      byId("bot-storage").open = false;
+      byId("bot-channel-id").value = "";
+    } else if (byId("account-error").hidden) {
+      message("ยังยืนยันแชนแนลนี้ไม่ได้ ตรวจรายละเอียดใต้ชื่อ Bot แล้วลองอีกครั้ง");
+    }
+  };
   storage.onchange = () => {
     draft.storage = Number(storage.value);
     draft.roles = draft.storage === snapshot.settings.storage ? structuredClone(snapshot.settings.roles) : {};
@@ -271,12 +312,14 @@
 
   const image = byId("login-qr"), text = byId("login-status"), form = byId("login-2fa");
   const retry = byId("retry-qr"), password = byId("login-password");
+  const botForm = byId("login-bot"), botToken = byId("bot-token");
   let handle, attempt = 0, poll;
   let method = "start", prompt;
   function clear() {
     ++attempt;
     clearTimeout(poll);
-    image.hidden = retry.hidden = form.hidden = true;
+    image.hidden = retry.hidden = form.hidden = botForm.hidden = true;
+    botToken.value = "";
     image.removeAttribute("src");
     password.value = "";
     if (handle) post("login", { action: "cancel", token: handle }).catch(() => {});
@@ -286,7 +329,9 @@
     const current = attempt;
     clearTimeout(poll);
     try {
-      const result = await post("login", { action, token: handle, password: value });
+      const pending = post("login", action === "bot" ? { action, botToken: value } : { action, token: handle, password: value });
+      value = "";
+      const result = await pending;
       if (current !== attempt || !login.open) {
         if (result.token) post("login", { action: "cancel", token: result.token }).catch(() => {});
         return;
@@ -295,13 +340,13 @@
       if (result.error) throw new Error(result.error);
       if (result.state === "done") {
         login.close();
-        await sync(true);
+        await sync(true, true);
         document.dispatchEvent(new Event("telegram-signed-in"));
-        notice("เพิ่มบัญชีแล้ว เลือกบัญชีที่ต้องการใช้แล้วกดบันทึก");
+        notice(method === "bot" ? "เพิ่ม Bot แล้ว กดตรวจ DC ข้างชื่อ Bot ได้เลย" : "เพิ่มบัญชีแล้ว เลือกบัญชีที่ต้องการใช้แล้วกดบันทึก");
         return;
       }
       image.hidden = result.state !== "qr";
-      byId("qr-hint").hidden = method === "phone" || result.state === "password";
+      byId("qr-hint").hidden = method !== "start" || result.state === "password";
       if (result.image) image.src = "data:image/png;base64," + result.image;
       if (result.state === "password" || result.state === "code") {
         prompt = result.state;
@@ -321,18 +366,43 @@
       clear();
       text.className = "error";
       text.textContent = err.message;
-      retry.hidden = false;
+      if (method === "bot") {
+        botForm.hidden = false;
+        botToken.focus();
+      } else retry.hidden = false;
     }
   }
   function begin(kind) {
     clear();
-    method = kind === "phone" ? "phone" : "start";
-    if (!login.open) login.showModal();
+    method = kind;
+    const bot = method === "bot";
+    byId("sign-in-title").textContent = bot ? "เพิ่ม Bot ผ่าน MTProto" : "เพิ่มบัญชี Telegram";
+    byId("auth-note").hidden = bot;
+    byId("qr-hint").hidden = method !== "start";
+    botForm.hidden = !bot;
+    byId("bot-http-warning").hidden = window.isSecureContext;
     text.className = "";
+    if (!login.open) login.showModal();
+    if (bot) {
+      text.textContent = "ใช้ API ID และ API Hash ที่ตั้งค่าไว้ใน Worker";
+      botToken.focus();
+      return;
+    }
     text.textContent = method === "phone" ? "กำลังขอรหัสจาก Telegram…" : "กำลังขอ QR…";
-    byId("qr-hint").hidden = method === "phone";
     step(method);
   }
+  botForm.onsubmit = event => {
+    event.preventDefault();
+    if (botForm.hidden || method !== "bot") return;
+    const value = botToken.value.trim();
+    botToken.value = "";
+    if (!value) return botToken.focus();
+    botForm.hidden = true;
+    text.className = "";
+    text.textContent = "กำลังตรวจสอบ Bot กับ Telegram…";
+    step("bot", value);
+  };
+  byId("setup-bot").onclick = byId("add-bot").onclick = () => begin("bot");
   form.onsubmit = event => {
     event.preventDefault();
     form.hidden = true;

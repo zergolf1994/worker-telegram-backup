@@ -35,13 +35,23 @@ type DCProvider interface {
 
 var ErrNoDC = errors.New("DC information requires Telegram mode")
 
-type uploadDCProvider interface {
-	BeginUploadDC(context.Context, int) (context.Context, func(), error)
+// UploadTarget describes the requested connection, never a storage receipt.
+type UploadTarget struct {
+	DC        int  `json:"uploadDC"`
+	MediaOnly bool `json:"uploadMediaOnly,omitempty"`
 }
 
-func (s *Service) ValidUploadDC(dc int) bool {
+func (target UploadTarget) Valid() bool {
+	return target.DC >= 0 && target.DC <= 5 && (!target.MediaOnly || target.DC == 4)
+}
+
+type uploadDCProvider interface {
+	BeginUploadDC(context.Context, UploadTarget) (context.Context, func(), error)
+}
+
+func (s *Service) ValidUploadDC(target UploadTarget) bool {
 	_, supported := s.store.(uploadDCProvider)
-	return dc == 0 || supported && dc >= 1 && dc <= 5
+	return target.Valid() && (target.DC == 0 || supported)
 }
 
 func (s *Service) CurrentDC() int {

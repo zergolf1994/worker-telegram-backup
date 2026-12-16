@@ -15,6 +15,8 @@ import (
 type Config struct {
 	Mode, Address, DataDir string
 	PartSize               int64
+	UploadDC               int
+	UploadMediaOnly        bool
 	DownloadThreads        int
 	DownloadParallelParts  int
 	DownloadMaxThreads     int
@@ -78,6 +80,9 @@ func (c Config) PublicDashboard() bool { return strings.HasPrefix(c.Address, "0.
 func (c Config) Ready() bool { return c.Mode == "local" || c.APIID != 0 && c.APIHash != "" }
 
 func (c Config) Validate() error {
+	if c.UploadDC < 0 || c.UploadDC > 5 || (c.UploadMediaOnly && c.UploadDC != 4) {
+		return errors.New("เลือก Auto, DC1–DC5 หรือ Media-only DC4")
+	}
 	if c.PartSize < 1000000 || c.PartSize > 1900<<20 || c.PartSize%1000000 != 0 && c.PartSize%(1<<20) != 0 {
 		return errors.New("ขนาดส่วนต้องอยู่ระหว่าง 1 ถึง 1,900 MB")
 	}

@@ -21,7 +21,7 @@ type remoteRequest struct {
 	URL        string `json:"url"`
 	Channel    string `json:"channel"`
 	PartSizeMB *int64 `json:"partSizeMB"`
-	UploadDC   int    `json:"uploadDC,omitempty"`
+	UploadDC   *int   `json:"uploadDC,omitempty"`
 }
 
 type remoteEvent struct {
@@ -73,7 +73,8 @@ func (d *Server) remoteUpload(w http.ResponseWriter, r *http.Request) {
 		fail(400, "ตรวจสอบลิงก์และหมวดไฟล์")
 		return
 	}
-	if !d.service.ValidUploadDC(input.UploadDC) {
+	target := d.targetForUpload(input.UploadDC)
+	if !d.service.ValidUploadDC(target) {
 		fail(400, invalidUploadDC)
 		return
 	}
@@ -96,7 +97,7 @@ func (d *Server) remoteUpload(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if r.URL.Query().Get("background") == "1" {
-		d.enqueueRemote(w, req, input.Channel, partSize, input.UploadDC)
+		d.enqueueRemote(w, req, input.Channel, partSize, target)
 		return
 	}
 
@@ -114,7 +115,7 @@ func (d *Server) remoteUpload(w http.ResponseWriter, r *http.Request) {
 			return http.NewResponseController(w).Flush()
 		}
 	}
-	file, code, reason := d.transferRemote(req.WithContext(r.Context()), input.Channel, partSize, input.UploadDC, &progress)
+	file, code, reason := d.transferRemote(req.WithContext(r.Context()), input.Channel, partSize, target, &progress)
 	if r.Context().Err() != nil {
 		return
 	}
@@ -136,7 +137,7 @@ func (d *Server) remoteUpload(w http.ResponseWriter, r *http.Request) {
 }
 
 // Both the streaming API and the queue use the same source checks and cleanup.
-func (d *Server) transferRemote(req *http.Request, channel string, partSize int64, dc int, progress *remoteProgress) (backup.File, int, string) {
+func (d *Server) transferRemote(req *http.Request, channel string, partSize int64, target backup.UploadTarget, progress *remoteProgress) (backup.File, int, string) {
 	fail := func(code int, message string) (backup.File, int, string) {
 		return backup.File{}, code, message
 	}
@@ -211,7 +212,7 @@ func (d *Server) transferRemote(req *http.Request, channel string, partSize int6
 	if progress.report() != nil {
 		return fail(502, "การโอนถูกยกเลิก")
 	}
-	file, err := d.service.UploadToDC(req.Context(), channel, name, size, partSize, dc, io.TeeReader(src, progress))
+	file, err := d.service.UploadToDC(req.Context(), channel, name, size, partSize, target, io.TeeReader(src, progress))
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
 			return fail(502, "การโอนถูกยกเลิก")

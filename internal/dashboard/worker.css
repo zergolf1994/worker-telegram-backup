@@ -21,6 +21,11 @@
 .key-fields,.phone-fields,.transfer-fields { display:grid; gap:16px; margin-top:13px }
 .key-fields,.phone-fields { grid-template-columns:2fr 3fr }
 .transfer-fields { grid-template-columns:repeat(4,1fr) }
+#worker-upload-route { display:grid; grid-template-columns:2fr 3fr; align-items:end; gap:16px; margin-top:13px }
+#setting-upload-dc { display:block; width:100%; height:43px; margin-top:5px; padding:7px 9px; font:inherit; font-size:15px; color:var(--ink); background:var(--base); border:1px solid var(--stroke); border-radius:7px }
+#setting-upload-dc:focus-visible { border-color:var(--accent) }
+#setting-dc-note { margin:0; font-size:13px; align-self:center; padding-top:18px }
+#setting-dc-note.trial { color:#ffca7c }
 #worker-form input:not([type=checkbox]) { display:block; width:100%; margin:5px 0 0; height:43px; padding:7px 12px; background:var(--base); font-size:15px; border-radius:7px; border:1px solid var(--stroke); color:var(--ink) }
 #worker-form input:focus { border-color:var(--accent); outline:none; box-shadow:0 0 0 3px #55dfd91c }
 #worker-form input:disabled { opacity:.6 }
@@ -53,6 +58,8 @@
   .add-actions { flex-wrap:wrap; gap:6px }
 }
 @media(max-width:540px){
+  #worker-upload-route { grid-template-columns:1fr; gap:6px }
+  #setting-dc-note { padding-top:0 }
   #worker-title { font-size:22px }
   .key-fields,.phone-fields { grid-template-columns:1fr; gap:10px }
   .transfer-fields { gap:12px 8px }

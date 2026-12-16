@@ -37,6 +37,8 @@ type Server struct {
 	http.Handler
 	remote        *http.Client
 	jobs          remoteQueue
+	uploads       uploadResults
+	uploadTarget  backup.UploadTarget
 	control       *workerControl
 	partSize      int64
 	accounts      *tgstore.Manager
@@ -78,6 +80,7 @@ func (d *Server) mount(mode string) {
 		respond(w, 200, map[string]any{
 			"route": d.routeKey(),
 			"mode":  mode, "currentDC": s.CurrentDC(), "sharedChannel": s.SharedChannel(),
+			"uploadDC": d.uploadTarget.DC, "uploadMediaOnly": d.uploadTarget.MediaOnly,
 			"partSize": d.partSize, "files": s.List(), "benchmarkProfiles": backup.BenchmarkProfiles(),
 			"downloadLimit": s.DownloadLimit(),
 		})
@@ -85,6 +88,7 @@ func (d *Server) mount(mode string) {
 	mux.HandleFunc("POST /api/dc", d.dcInfo)
 	mux.HandleFunc("POST /api/files/{id}/dc", d.fileDC)
 	mux.HandleFunc("POST /api/files", d.upload)
+	mux.HandleFunc("GET /api/files/upload-result", d.uploadResult)
 	mux.HandleFunc("POST /api/files/remote", d.remoteUpload)
 	mux.HandleFunc("GET /api/files/remote/jobs", d.listRemoteJobs)
 	mux.HandleFunc("DELETE /api/files/remote/jobs/{job}", d.cancelRemoteJob)
@@ -160,12 +164,19 @@ func failureDetails(err error) (int, string) {
 	switch {
 	case errors.As(err, &uploadErr):
 		code, message = 502, uploadErr.Error()
+		log.Printf("telegram upload failed: %s", message)
 	case errors.Is(err, tgstore.ErrStale):
 		code, message = 409, tgstore.ErrStale.Error()
 	case errors.Is(err, tgstore.ErrNoWorker):
 		code, message = 503, tgstore.ErrNoWorker.Error()
 	case errors.Is(err, tgstore.ErrOffline), errors.Is(err, tgstore.ErrWait):
 		code, message = 503, err.Error()
+	case errors.Is(err, tgstore.ErrBotToken):
+		code, message = 400, tgstore.ErrBotToken.Error()
+	case errors.Is(err, tgstore.ErrDuplicate):
+		code, message = 409, tgstore.ErrDuplicate.Error()
+	case errors.Is(err, tgstore.ErrUserHistory):
+		code, message = 503, tgstore.ErrUserHistory.Error()
 	case errors.Is(err, tgstore.ErrChallenge), errors.Is(err, tgstore.ErrAccess), errors.Is(err, tgstore.ErrSelected):
 		code, message = 400, err.Error()
 	case errors.Is(err, tgstore.ErrLoginBusy):
@@ -197,36 +208,72 @@ func failureDetails(err error) (int, string) {
 
 const invalidUploadDC = "เลือก Auto หรือ DC1–DC5 สำหรับการอัปโหลดผ่าน Telegram"
 
-func (d *Server) upload(w http.ResponseWriter, r *http.Request) {
-	if strings.TrimSpace(r.Header.Get("Content-Type")) != "application/octet-stream" {
-		respond(w, 415, map[string]string{"error": "ส่งไฟล์เป็น application/octet-stream"})
-		return
+// Legacy clients can supply a DC. New dashboard uploads inherit the stored setting.
+func (d *Server) targetForUpload(override *int) backup.UploadTarget {
+	if override != nil && *override != d.uploadTarget.DC {
+		return backup.UploadTarget{DC: *override}
 	}
-	q := r.URL.Query()
-	dc := 0
-	if values, ok := q["uploadDC"]; ok {
-		n, err := strconv.Atoi(q.Get("uploadDC"))
-		if len(values) != 1 || err != nil || !d.service.ValidUploadDC(n) {
-			respond(w, 400, map[string]string{"error": invalidUploadDC})
+	return d.uploadTarget
+}
+
+func (d *Server) upload(w http.ResponseWriter, r *http.Request) {
+	key := uploadKey{route: d.routeKey(), id: r.Header.Get("X-Upload-ID")}
+	if key.id != "" {
+		if !validUploadID(key.id) {
+			respond(w, 400, map[string]string{"error": "รหัสงานอัปโหลดไม่ถูกต้อง"})
 			return
 		}
-		dc = n
+		if previous, exists := d.uploads.start(key, time.Now()); exists {
+			respond(w, previous.code, previous)
+			return
+		}
+	}
+	f, code, message := d.receiveUpload(r)
+	if key.id != "" {
+		state := "done"
+		if message != "" {
+			state = "error"
+		}
+		d.uploads.finish(key, uploadResult{State: state, Error: message, code: code}, time.Now())
+	}
+	if message != "" {
+		respond(w, code, map[string]string{"error": message})
+		return
+	}
+	respond(w, code, f)
+}
+
+func (d *Server) receiveUpload(r *http.Request) (backup.File, int, string) {
+	if strings.TrimSpace(r.Header.Get("Content-Type")) != "application/octet-stream" {
+		return backup.File{}, 415, "ส่งไฟล์เป็น application/octet-stream"
+	}
+	q := r.URL.Query()
+	var dc *int
+	if values, ok := q["uploadDC"]; ok {
+		n, err := strconv.Atoi(q.Get("uploadDC"))
+		if len(values) != 1 || err != nil {
+			return backup.File{}, 400, invalidUploadDC
+		}
+		dc = &n
+	}
+	target := d.targetForUpload(dc)
+	if !d.service.ValidUploadDC(target) {
+		return backup.File{}, 400, invalidUploadDC
 	}
 	partSize := d.partSize
 	if v := q.Get("partSizeMB"); v != "" {
 		mb, parseErr := strconv.ParseInt(v, 10, 64)
 		if parseErr != nil || mb < 1 || mb > 1900 {
-			respond(w, 400, map[string]string{"error": "ขนาดต่อส่วนต้องเป็นจำนวนเต็ม 1–1,900 MB"})
-			return
+			return backup.File{}, 400, "ขนาดต่อส่วนต้องเป็นจำนวนเต็ม 1–1,900 MB"
 		}
 		partSize = mb * 1000000
 	}
-	f, err := d.service.UploadToDC(r.Context(), q.Get("channel"), q.Get("name"), r.ContentLength, partSize, dc, r.Body)
+	f, err := d.service.UploadToDC(r.Context(), q.Get("channel"), q.Get("name"), r.ContentLength, partSize, target, r.Body)
 	if err != nil {
-		failure(w, err)
-		return
+		code, message := failureDetails(err)
+		return backup.File{}, code, message
 	}
-	respond(w, 201, f)
+	return f, 201, ""
 }
 
 func (d *Server) delete(w http.ResponseWriter, r *http.Request) {

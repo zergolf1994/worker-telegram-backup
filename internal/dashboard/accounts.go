@@ -7,6 +7,7 @@ import (
 	"mime"
 	"net/http"
 	"worker-telegram-backup/internal/accounts"
+	"worker-telegram-backup/internal/tgstore"
 )
 
 func (d *Server) routeKey() string {
@@ -53,16 +54,40 @@ func (d *Server) accountRoutes(mux *http.ServeMux) {
 		var err error
 		switch r.PathValue("action") {
 		case "login":
-			var p struct{ Action, Token, Password string }
+			var p struct{ Action, Token, Password, BotToken string }
 			if !read(&p) {
 				return
 			}
-			res, e := d.accounts.LoginAction(p.Action, p.Token, p.Password)
+			var res tgstore.LoginStatus
+			var e error
+			if p.Action == "bot" && p.Password == "" && p.Token == "" {
+				res, e = d.accounts.LoginBot(p.BotToken)
+			} else if p.BotToken != "" || p.Action == "bot" {
+				e = tgstore.ErrChallenge
+			} else {
+				res, e = d.accounts.LoginAction(p.Action, p.Token, p.Password)
+			}
 			if e != nil {
 				failure(w, e)
 				return
 			}
 			respond(w, 200, res)
+			return
+		case "dc":
+			var p struct{ ID int64 }
+			if !read(&p) {
+				return
+			}
+			info, e := d.accounts.AccountDC(r.Context(), p.ID)
+			if e != nil {
+				if e == tgstore.ErrOffline || e == tgstore.ErrWait {
+					failure(w, e)
+				} else {
+					dcError(w, e)
+				}
+				return
+			}
+			respond(w, 200, info)
 			return
 		case "check":
 			var p struct{ Storage int64 }

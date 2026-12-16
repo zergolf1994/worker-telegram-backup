@@ -8,6 +8,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"worker-telegram-backup/internal/backup"
 )
 
 // Keep only a bounded set of status snapshots. Requests, signed URLs and
@@ -15,11 +17,11 @@ import (
 const maxRemoteJobs = 20
 
 type remoteStatus struct {
-	ID         string     `json:"id"`
-	Name       string     `json:"name"`
-	Channel    string     `json:"channel"`
-	PartSize   int64      `json:"partSize"`
-	UploadDC   int        `json:"uploadDC"`
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Channel  string `json:"channel"`
+	PartSize int64  `json:"partSize"`
+	backup.UploadTarget
 	StorageDCs []int      `json:"storageDCs,omitempty"`
 	UnknownDCs int        `json:"unknownDCs,omitempty"`
 	Stage      string     `json:"stage"`
@@ -56,7 +58,7 @@ func (q *remoteQueue) busy() bool {
 	return len(q.pending) != 0
 }
 
-func (d *Server) enqueueRemote(w http.ResponseWriter, req *http.Request, channel string, partSize int64, dc int) {
+func (d *Server) enqueueRemote(w http.ResponseWriter, req *http.Request, channel string, partSize int64, target backup.UploadTarget) {
 	parent := context.Background()
 	if d.control != nil {
 		parent = d.control.ctx
@@ -64,7 +66,7 @@ func (d *Server) enqueueRemote(w http.ResponseWriter, req *http.Request, channel
 	var nonce [16]byte
 	rand.Read(nonce[:])
 	status := remoteStatus{ID: hex.EncodeToString(nonce[:]), Name: remoteFilename(req.URL.Path),
-		Channel: channel, PartSize: partSize, UploadDC: dc, Stage: "queued", route: d.routeKey()}
+		Channel: channel, PartSize: partSize, UploadTarget: target, Stage: "queued", route: d.routeKey()}
 	q := &d.jobs
 	q.mu.Lock()
 	if q.closed || parent.Err() != nil {
@@ -114,7 +116,7 @@ func (d *Server) runRemoteJobs() {
 		var stored []int
 		var unknown int
 		if ctx.Err() == nil {
-			file, _, reason := d.transferRemote(job.request, job.status.Channel, job.status.PartSize, job.status.UploadDC, &progress)
+			file, _, reason := d.transferRemote(job.request, job.status.Channel, job.status.PartSize, job.status.UploadTarget, &progress)
 			fileID, problem = file.ID, reason
 			for _, p := range file.Parts {
 				if p.DCID <= 0 {

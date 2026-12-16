@@ -19,11 +19,13 @@ type targetStore struct {
 	backup.Local
 	opened, closed, puts atomic.Int32
 	reject               bool
+	expectMedia          bool
 }
 
-func (s *targetStore) BeginUploadDC(ctx context.Context, dc int) (context.Context, func(), error) {
+func (s *targetStore) BeginUploadDC(ctx context.Context, target backup.UploadTarget) (context.Context, func(), error) {
+	dc := target.DC
 	s.opened.Add(1)
-	if s.reject || dc != 4 {
+	if s.reject || dc != 4 || s.expectMedia != target.MediaOnly {
 		return ctx, nil, errors.New("unavailable DC")
 	}
 	return context.WithValue(ctx, uploadTestKey{}, dc), func() { s.closed.Add(1) }, nil
@@ -122,5 +124,35 @@ func TestRemoteUploadDCSelection(t *testing.T) {
 	text := request(d, "GET", jobsURL, nil).Body.String()
 	if !strings.Contains(text, `"uploadDC":4`) || !strings.Contains(text, `"storageDCs":[4,5]`) || st.closed.Load() != 2 {
 		t.Fatal(text)
+	}
+}
+
+func TestWorkerUploadRouteForBrowserAndURL(t *testing.T) {
+	d, st, idx := testTargetServer(t)
+	d.uploadTarget = backup.UploadTarget{DC: 4, MediaOnly: true}
+	st.expectMedia = true
+	w := request(d, "POST", "/api/files?name=test.mp4&channel=source", []byte("abcdefgh"))
+	if w.Code != 201 || !strings.Contains(w.Body.String(), `"uploadMediaOnly":true`) {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	d.remote.Transport = remoteTransport(func(r *http.Request) (*http.Response, error) { return remoteResponse(r, "abcdefgh", 8), nil })
+	const payload = `{"url":"https://example.org/movie.mp4","channel":"processed"}`
+	if w = remotePost(d, payload, true); w.Code != 200 || !strings.Contains(w.Body.String(), `"uploadMediaOnly":true`) {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	job := submitRemote(t, d, payload)
+	waitJob(t, d, job.ID, "done")
+	jobs := request(d, "GET", jobsURL, nil).Body.String()
+	if !strings.Contains(jobs, `"uploadMediaOnly":true`) || !strings.Contains(jobs, `"storageDCs":[4,5]`) {
+		t.Fatal(jobs)
+	}
+	reopened, err := backup.Open(idx, st, 4)
+	if err != nil || len(reopened.List()) != 3 {
+		t.Fatal(err)
+	}
+	for _, file := range reopened.List() {
+		if file.UploadDC != 4 || !file.UploadMediaOnly || file.Parts[1].DCID != 5 {
+			t.Fatal(file)
+		}
 	}
 }

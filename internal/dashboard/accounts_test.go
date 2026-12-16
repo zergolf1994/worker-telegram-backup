@@ -41,6 +41,9 @@ func TestAccountManagement(t *testing.T) {
 		}
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, req)
+		if strings.Contains(w.Body.String(), "fake-secret") {
+			t.Fatal("bot credential leaked in response")
+		}
 		return w.Code
 	}
 	if code := post("settings", "{}", "https://example.com"); code != 403 {
@@ -64,6 +67,25 @@ func TestAccountManagement(t *testing.T) {
 		t.Fatal(code)
 	}
 	if code := post("login", `{"action":"poll","token":"invalid"}`, ""); code != 400 {
+		t.Fatal(code)
+	}
+	for _, body := range []string{
+		`{"action":"bot","botToken":"fake-secret"}`,
+		`{"action":"bot","token":"fake-secret"}`,
+		`{"action":"poll","botToken":"fake-secret"}`,
+		`{"action":"bot","botToken":"fake-secret","password":"anything"}`,
+	} {
+		if code := post("login", body, ""); code != 400 {
+			t.Fatal(code)
+		}
+	}
+	if code := post("dc", `{"id":123}`, ""); code != 503 {
+		t.Fatal(code)
+	}
+	if code := post("dc", `{"id":123,"botToken":"fake-secret"}`, ""); code != 400 {
+		t.Fatal(code)
+	}
+	if code := post("dc", `{"id":123}`, "https://example.com"); code != 403 {
 		t.Fatal(code)
 	}
 	if code := post("settings", `{"password":"123"}`, ""); code != 400 {

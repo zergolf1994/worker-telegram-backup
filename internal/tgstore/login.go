@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"strings"
 	"sync"
 	"time"
 
@@ -22,10 +23,11 @@ import (
 )
 
 type LoginStatus struct {
-	Token string `json:"token,omitempty"`
-	State string `json:"state"`
-	Image string `json:"image,omitempty"`
-	Error string `json:"error,omitempty"`
+	AccountID int64  `json:"accountId,omitempty"`
+	Token     string `json:"token,omitempty"`
+	State     string `json:"state"`
+	Image     string `json:"image,omitempty"`
+	Error     string `json:"error,omitempty"`
 }
 type challenge struct {
 	phone    bool
@@ -68,13 +70,58 @@ func (c *challenge) prompt(ctx context.Context, state string) (string, error) {
 	}
 }
 
+// Send a fixed explanation to the browser. Upstream messages may include credentials.
+func loginFailure(err error, bot bool) string {
+	switch {
+	case tgerr.Is(err, "API_ID_INVALID", "API_ID_PUBLISHED_FLOOD"):
+		return "Telegram ไม่ยอมรับข้อมูลแอป ตรวจ API ID และ API Hash ในหน้าตั้งค่า Worker"
+	case tgerr.Is(err, "PHONE_NUMBER_INVALID"):
+		return "Telegram ไม่ยอมรับเบอร์นี้ กรุณาตรวจเบอร์ที่บันทึกไว้"
+	case errors.Is(err, ErrDuplicate):
+		return ErrDuplicate.Error()
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		return ErrChallenge.Error()
+	case errors.Is(err, ErrBotToken), tgerr.Is(err, "ACCESS_TOKEN_INVALID", "ACCESS_TOKEN_EXPIRED", "BOT_TOKEN_INVALID", "TOKEN_INVALID"):
+		return ErrBotToken.Error()
+	}
+	if wait, ok := tgerr.AsFloodWait(err); ok {
+		return fmt.Sprintf("Telegram ขอให้รอ %d วินาที", int(wait.Seconds())+1)
+	}
+	if bot {
+		return "เชื่อมต่อ Bot ไม่สำเร็จ ตรวจสอบ Bot Token และการเชื่อมต่อ Telegram"
+	}
+	return "เข้าสู่ระบบไม่สำเร็จ ตรวจรหัสยืนยันหรือรหัสผ่าน 2FA แล้วลองอีกครั้ง"
+}
+
+func (m *Manager) LoginBot(botToken string) (LoginStatus, error) {
+	return m.loginAction("bot", "", "", strings.TrimSpace(botToken))
+}
+
 // Only the browser which started a challenge receives its random handle.
 // Never include the QR or the password in a GET, a URL or the account list.
 func (m *Manager) LoginAction(action, token, password string) (LoginStatus, error) {
+	if action == "bot" {
+		return LoginStatus{}, ErrChallenge
+	}
+	return m.loginAction(action, token, password, "")
+}
+
+func (m *Manager) loginAction(action, token, password, botToken string) (LoginStatus, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	c := m.login
-	if action == "start" || action == "phone" {
+	if action == "bot" {
+		id, ok := botTokenID(botToken)
+		if !ok {
+			return LoginStatus{}, ErrBotToken
+		}
+		for _, u := range m.users {
+			if u.account.UserID == id && u.state != "expired" {
+				return LoginStatus{}, ErrDuplicate
+			}
+		}
+	}
+	if action == "start" || action == "phone" || action == "bot" {
 		if m.cfg.APIID == 0 || m.cfg.APIHash == "" || (action == "phone" && m.cfg.Phone == "") {
 			return LoginStatus{}, ErrChallenge
 		}
@@ -94,24 +141,13 @@ func (m *Manager) LoginAction(action, token, password string) (LoginStatus, erro
 		m.login = c
 		m.wg.Go(func() {
 			defer cancel()
-			_, err := m.authenticate(ctx, c)
-			status := LoginStatus{State: "done"}
+			a, err := m.authenticate(ctx, c, botToken)
+			status := LoginStatus{State: "done", AccountID: a.ID}
 			if err != nil {
-				status = LoginStatus{State: "error", Error: "เข้าสู่ระบบไม่สำเร็จ ตรวจรหัสยืนยันหรือรหัสผ่าน 2FA แล้วลองอีกครั้ง"}
-				switch {
-				case tgerr.Is(err, "API_ID_INVALID", "API_ID_PUBLISHED_FLOOD"):
-					status.Error = "Telegram ไม่ยอมรับข้อมูลแอป ตรวจ API ID และ API Hash ในหน้าตั้งค่า Worker"
-				case tgerr.Is(err, "PHONE_NUMBER_INVALID"):
-					status.Error = "Telegram ไม่ยอมรับเบอร์นี้ กรุณาตรวจเบอร์ที่บันทึกไว้"
-				case errors.Is(err, ErrDuplicate):
-					status.Error = ErrDuplicate.Error()
-				case ctx.Err() != nil:
-					status.Error = ErrChallenge.Error()
-				default:
-					if wait, ok := tgerr.AsFloodWait(err); ok {
-						status.Error = fmt.Sprintf("Telegram ขอให้รอ %d วินาที", int(wait.Seconds())+1)
-					}
+				if ctx.Err() != nil {
+					err = ctx.Err()
 				}
+				status = LoginStatus{State: "error", Error: loginFailure(err, botToken != "")}
 			}
 			c.mu.Lock()
 			c.status = status
@@ -149,7 +185,7 @@ type webAuth struct {
 
 func (w webAuth) Password(ctx context.Context) (string, error) { return w.c.askPassword(ctx) }
 func (m *Manager) TerminalLogin(ctx context.Context) error {
-	a, err := m.authenticate(ctx, nil)
+	a, err := m.authenticate(ctx, nil, "")
 	if err != nil {
 		return err
 	}
@@ -159,7 +195,7 @@ func (m *Manager) TerminalLogin(ctx context.Context) error {
 
 // Authorize in temporary memory. Stop the login client before opening the
 // resulting session as a long-lived worker, so the same key is never run twice.
-func (m *Manager) authenticate(ctx context.Context, c *challenge) (accounts.Account, error) {
+func (m *Manager) authenticate(ctx context.Context, c *challenge, botToken string) (accounts.Account, error) {
 	var a accounts.Account
 	users, err := m.db.List()
 	if err != nil {
@@ -168,8 +204,20 @@ func (m *Manager) authenticate(ctx context.Context, c *challenge) (accounts.Acco
 	storage := &session.StorageMemory{}
 	d := tg.NewUpdateDispatcher()
 	signal := qrlogin.OnLoginToken(d)
-	cli := telegram.NewClient(m.cfg.APIID, m.cfg.APIHash, telegram.Options{SessionStorage: storage, UpdateHandler: d})
+	opts := telegram.Options{SessionStorage: storage, UpdateHandler: d}
+	if botToken != "" {
+		opts = telegram.Options{SessionStorage: storage, NoUpdates: true}
+	}
+	cli := telegram.NewClient(m.cfg.APIID, m.cfg.APIHash, opts)
 	err = cli.Run(ctx, func(ctx context.Context) error {
+		if botToken != "" {
+			user, err := authorizeBot(ctx, cli.Auth(), botToken)
+			if err != nil {
+				return err
+			}
+			a.UserID, a.Name, a.Bot = user.ID, displayName(user), true
+			return nil
+		}
 		if c == nil {
 			if err := authorize(ctx, cli, m.cfg.Phone); err != nil {
 				return err
@@ -218,14 +266,14 @@ func (m *Manager) authenticate(ctx context.Context, c *challenge) (accounts.Acco
 		if old.UserID == a.UserID {
 			// Renew an expired session in place without changing its route.
 			u := m.users[old.ID]
-			if u == nil || u.state != "expired" {
+			if u == nil || u.state != "expired" || old.Bot != a.Bot {
 				return a, ErrDuplicate
 			}
 			a.ID = old.ID
 		}
 	}
 	if a.ID == 0 {
-		a.ID, err = m.db.Add(a.UserID, a.Name, data)
+		a.ID, err = m.db.AddAccount(a, data)
 	} else {
 		err = m.db.Session(a.ID).StoreSession(ctx, data)
 	}

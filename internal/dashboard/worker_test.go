@@ -131,4 +131,31 @@ func TestSetupGateAndLiveSettings(t *testing.T) {
 	if err != nil || c.Phone != "" {
 		t.Fatal("phone still set")
 	}
+	manager := h.accounts
+	if post(payload(3, 55, `,"uploadDC":5,"uploadMediaOnly":true`), "") != 400 ||
+		post(payload(3, 55, `,"uploadDC":4,"uploadMediaOnly":true`), "") != 200 {
+		t.Fatal("DC4 settings")
+	}
+	if h.accounts != manager {
+		t.Fatal("changing only DC should not reconnect accounts")
+	}
+	for _, path := range []string{"/api/config", "/api/files"} {
+		body := request(h, "GET", path, nil).Body.String()
+		if !strings.Contains(body, `"uploadDC":4`) || !strings.Contains(body, `"uploadMediaOnly":true`) {
+			t.Fatal(path, body)
+		}
+	}
+	if post(payload(4, 55, ""), "") != 200 {
+		t.Fatal("older API settings")
+	}
+	c, err = db.WorkerConfig(cfg)
+	if err != nil || c.UploadDC != 4 || !c.UploadMediaOnly || c.APIID != 908766 {
+		t.Fatal("lost upload settings", err)
+	}
+	if post(payload(5, 55, `,"uploadDC":0,"uploadMediaOnly":false`), "") != 200 || h.uploadTarget.DC != 0 || h.uploadTarget.MediaOnly {
+		t.Fatal("switch to auto")
+	}
+	if h.accounts != manager {
+		t.Fatal("switched account manager")
+	}
 }

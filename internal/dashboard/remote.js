@@ -49,7 +49,7 @@
     if (state.mode === "telegram") {
       const ids = job.storageDCs || [];
       const result = stage === "done" ? " → " + storageDCLabel(ids, job.unknownDCs) : "";
-      info.push(uploadDCLabel(job.uploadDC) + result);
+      info.push(uploadDCLabel(job.uploadDC, job.uploadMediaOnly) + result);
       view.detail.classList.toggle("mismatch", job.uploadDC > 0 && ids.some(id => id !== job.uploadDC));
     }
     if (job.error) info.push(job.error);
@@ -125,8 +125,6 @@
     const url = input.value.trim();
     if (!/^https?:\/\//i.test(url)) return warn("กรุณาใช้ลิงก์ไฟล์ที่ขึ้นต้นด้วย http:// หรือ https://");
     const body = { url, channel: state.channel };
-    const dc = selectedUploadDC();
-    if (dc) body.uploadDC = dc;
     if (partInput.value) body.partSizeMB = partInput.valueAsNumber;
     const headers = { "Content-Type": "application/json" };
     if (state.route) headers["X-Backup-Route"] = state.route;
