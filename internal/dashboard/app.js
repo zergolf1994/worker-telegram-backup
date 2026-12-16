@@ -418,6 +418,15 @@ function dcParts(f) {
   return {ids, unknown:f.parts.length - known.length};
 }
 
+function uploadDCLabel(dc) {
+  return dc ? "เลือก DC" + dc : "Auto";
+}
+
+function storageDCLabel(ids, unknown) {
+  if (!ids?.length) return "ยังไม่ทราบ DC";
+  return "เก็บที่ " + ids.map(id => "DC" + id).join(" / ") + (unknown ? " · ไม่ครบ" : "");
+}
+
 async function checkFileDC(f) {
   if (checkingDC.has(f.id)) return;
   checkingDC.add(f.id);
@@ -439,19 +448,23 @@ async function checkFileDC(f) {
 function addFileDC(f, meta, more, details) {
   const {ids, unknown} = dcParts(f);
   const loading = checkingDC.has(f.id);
-  const label = ids.length ? ids.map(id => "DC" + id).join(" / ") + (unknown ? " · ไม่ครบ" : "") : "ตรวจ DC";
+  const mismatch = f.uploadDC > 0 && ids.some(id => id !== f.uploadDC);
+  const route = f.uploadDC ? uploadDCLabel(f.uploadDC) + " → " : "";
+  const label = route + (ids.length ? storageDCLabel(ids, unknown) : "ตรวจ DC");
   const tag = button(loading ? "กำลังตรวจ…" : label, null, "dc-file", () => {
     if (!ids.length) checkFileDC(f);
     else details.click();
   });
-  tag.title = "ดู DC ของไฟล์และแต่ละส่วน";
-  tag.setAttribute("aria-label", "ตรวจ DC ของ " + f.name);
+  tag.classList.toggle("mismatch", mismatch);
+  tag.title = mismatch ? "Telegram รายงาน DC ต่างจากที่เลือก" : "ดู DC ของไฟล์และแต่ละส่วน";
+  tag.setAttribute("aria-label", f.name + " · " + label);
   tag.disabled = loading;
   meta.append(tag);
   const summary = node("div", "dc-summary");
   const text = node("div");
   const location = ids.length ? ids.map(dcName).join(" / ") : f.dcCheckedAt ? "ไม่พบข้อมูล DC" : "ยังไม่ได้ตรวจ DC";
-  text.append(node("b", "", location));
+  const target = f.uploadDC ? uploadDCLabel(f.uploadDC) : "อัปโหลดอัตโนมัติ";
+  text.append(node("b", mismatch ? "mismatch" : "", target + " → " + (ids.length ? "Telegram รายงาน " : "") + location));
   let note = "อ่านเฉพาะข้อมูลข้อความใน Telegram";
   if (ids.length || f.dcCheckedAt) {
     note = ids.length ? "ตำแหน่งโดยประมาณ" : "ตรวจสอบว่าเอกสารยังอยู่และคำบรรยายตรงกับต้นฉบับ";
@@ -628,11 +641,16 @@ async function refresh() {
   }
 }
 
-function uploadOne(file, channel, partSizeMB, route) {
+function selectedUploadDC() {
+  return state.mode === "telegram" ? Number(byId("upload-dc").value) : 0;
+}
+
+function uploadOne(file, channel, partSizeMB, route, uploadDC) {
   return new Promise((resolve, reject) => {
     if (!file.size) return reject(new Error("ไฟล์ว่าง"));
     const xhr = activeUpload = new XMLHttpRequest();
     const query = new URLSearchParams({ name: file.name, channel });
+    if (uploadDC) query.set("uploadDC", String(uploadDC));
     if (partSizeMB) query.set("partSizeMB", partSizeMB);
     xhr.open("POST", "/api/files?" + query);
     if (route) xhr.setRequestHeader("X-Backup-Route", route);
@@ -657,9 +675,13 @@ function updateUploadControls() {
   const disabled = sending || !state.mode || (state.mode === "telegram" && !state.canWrite);
   byId("pick").disabled = disabled;
   partInput.disabled = sending;
+  byId("upload-dc-control").hidden = state.mode !== "telegram";
+  byId("upload-dc").disabled = disabled || !!state.remoteSubmitting;
+  byId("upload-dc-note").hidden = !selectedUploadDC();
   byId("remote-submit").disabled = disabled || !!state.remoteSubmitting;
   byId("remote-url").disabled = sending || !!state.remoteSubmitting;
 }
+byId("upload-dc").onchange = updateUploadControls;
 
 async function enqueue(files) {
   if (!files.length || !state.mode) return;
@@ -668,6 +690,7 @@ async function enqueue(files) {
   if (!byId("queue").hidden) return notice("รอคิวปัจจุบันเสร็จก่อนเพิ่มไฟล์");
   if (!validSize()) return;
   const partSizeMB = partInput.value ? String(partInput.valueAsNumber) : "";
+  const uploadDC = selectedUploadDC();
   const channel = state.channel;
   const errors = [];
   let done = 0;
@@ -679,10 +702,10 @@ async function enqueue(files) {
     if (stopQueue) break;
     if (state.route !== route) { errors.push("หยุดคิวเพราะบัญชีหรือแชนแนลเปลี่ยนไป"); break; }
     byId("progress").value = 0;
-    byId("current").textContent = labels[channel] + " · " + (i + 1) + "/" + files.length + "  " + file.name;
+    byId("current").textContent = labels[channel] + (uploadDC ? " · DC" + uploadDC : "") + " · " + (i + 1) + "/" + files.length + "  " + file.name;
     byId("percent").textContent = "กำลังเริ่มอัปโหลด…";
     try {
-      await uploadOne(file, channel, partSizeMB, route);
+      await uploadOne(file, channel, partSizeMB, route, uploadDC);
       done++;
     } catch (err) { errors.push(file.name + " — " + err.message); }
     activeUpload = null;

@@ -56,6 +56,7 @@ type Part struct {
 }
 
 type File struct {
+	UploadDC     int       `json:"uploadDC,omitempty"` // Requested upload route. Only Part.DCID describes the saved document.
 	UploaderID   int64     `json:"uploaderId,omitempty"`
 	UploaderName string    `json:"uploaderName,omitempty"`
 	DCCheckedAt  string    `json:"dcCheckedAt,omitempty"`
@@ -87,6 +88,9 @@ func validInput(channel, name string, size int64) bool {
 }
 
 func (f File) validate() error {
+	if f.UploadDC < 0 || f.UploadDC > 5 {
+		return ErrInvalid
+	}
 	if !validID.MatchString(f.ID) || !validInput(f.Channel, f.Name, f.Size) || len(f.Parts) > MaxParts {
 		return ErrInvalid
 	}
@@ -218,18 +222,35 @@ func (s *Service) Upload(ctx context.Context, channel, name string, size int64, 
 
 // UploadWithPartSize keeps the per-request setting independent of concurrent uploads.
 func (s *Service) UploadWithPartSize(ctx context.Context, channel, name string, size, partSize int64, src io.Reader) (File, error) {
+	return s.UploadToDC(ctx, channel, name, size, partSize, 0, src)
+}
+
+// UploadToDC binds a single account and target to the file, including its manifest.
+// Zero keeps the normal uploader. An explicit choice must never fall back to it.
+func (s *Service) UploadToDC(ctx context.Context, channel, name string, size, partSize int64, dc int, src io.Reader) (File, error) {
 	if !validInput(channel, name, size) || partSize < 1 || partSize > 1900<<20 || (size-1)/partSize >= MaxParts {
+		return File{}, ErrInvalid
+	}
+	if !s.ValidUploadDC(dc) {
 		return File{}, ErrInvalid
 	}
 	ctx, err := s.begin(ctx, UploadJob)
 	if err != nil {
 		return File{}, err
 	}
+	if dc != 0 {
+		var release func()
+		ctx, release, err = s.store.(uploadDCProvider).BeginUploadDC(ctx, dc)
+		if err != nil {
+			return File{}, err
+		}
+		defer release()
+	}
 	var nonce [16]byte
 	if _, err := rand.Read(nonce[:]); err != nil {
 		return File{}, err
 	}
-	f := File{ID: hex.EncodeToString(nonce[:]), Channel: channel, Name: name, Size: size, Created: time.Now().UTC(), State: "incomplete", Parts: []Part{}}
+	f := File{ID: hex.EncodeToString(nonce[:]), Channel: channel, Name: name, Size: size, Created: time.Now().UTC(), State: "incomplete", Parts: []Part{}, UploadDC: dc}
 	if a, ok := ctx.Value(uploaderKey{}).(uploader); ok {
 		f.UploaderID = a.id
 		f.UploaderName = a.name

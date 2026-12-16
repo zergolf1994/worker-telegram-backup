@@ -35,6 +35,15 @@ type DCProvider interface {
 
 var ErrNoDC = errors.New("DC information requires Telegram mode")
 
+type uploadDCProvider interface {
+	BeginUploadDC(context.Context, int) (context.Context, func(), error)
+}
+
+func (s *Service) ValidUploadDC(dc int) bool {
+	_, supported := s.store.(uploadDCProvider)
+	return dc == 0 || supported && dc >= 1 && dc <= 5
+}
+
 func (s *Service) CurrentDC() int {
 	if provider, ok := s.store.(DCProvider); ok {
 		return provider.CurrentDC()

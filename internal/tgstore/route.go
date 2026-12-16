@@ -144,6 +144,14 @@ func (r *route) DocumentSizes(ctx context.Context, c string, refs []backup.Docum
 	}
 	return st.DocumentSizes(ctx, c, refs)
 }
+func (r *route) BeginUploadDC(ctx context.Context, dc int) (context.Context, func(), error) {
+	st, err := r.resolve(ctx, backup.UploadJob)
+	if err != nil {
+		return ctx, nil, err
+	}
+	return st.BeginUploadDC(ctx, dc)
+}
+
 func (r *route) Put(ctx context.Context, c, key, name string, size int64, data io.Reader) (backup.Receipt, error) {
 	st, err := r.resolve(ctx, backup.UploadJob)
 	if err != nil {

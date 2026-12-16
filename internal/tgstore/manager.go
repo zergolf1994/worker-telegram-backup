@@ -300,7 +300,7 @@ func (m *Manager) connect(a accounts.Account) {
 			checkErr := checkStorage(init, cli.API(), channels, m.Selected().Storage)
 			done()
 			limit := m.cfg.DownloadMaxThreads
-			store := &Store{client: cli, threads: m.cfg.DownloadThreads, limit: limit, restores: downloader.NewScheduler(downloader.SchedulerOptions{Start: limit, Max: limit})}
+			store := &Store{client: cli, watch: watch, threads: m.cfg.DownloadThreads, limit: limit, restores: downloader.NewScheduler(downloader.SchedulerOptions{Start: limit, Max: limit})}
 			dc := store.CurrentDC()
 			m.mu.Lock()
 			u.store = store

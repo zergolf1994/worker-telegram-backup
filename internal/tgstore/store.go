@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/gotd/td/telegram/query/messages"
 	"github.com/gotd/td/telegram/uploader"
@@ -22,7 +23,22 @@ const prefix = "TGB1 "
 var manifest = regexp.MustCompile("^TGB1 [a-f0-9]{32}\\.json$")
 
 func (s *Store) Put(ctx context.Context, channel, key, name string, size int64, data io.Reader) (backup.Receipt, error) {
-	file, err := s.client.Uploader().WithThreads(3).Upload(ctx, uploader.NewUpload(name, data, size))
+	return putDocument(ctx, s.client.API(), s.channels[channel], key, name, size, data, s.client.Uploader())
+}
+
+func putDocument(ctx context.Context, api *tg.Client, ch *tg.Channel, key, name string, size int64, data io.Reader, up *uploader.Uploader) (backup.Receipt, error) {
+	target, _ := ctx.Value(uploadKey{}).(*dcUpload)
+	if target != nil {
+		up = uploader.NewUploader(target.rpc)
+	}
+	file, err := up.WithThreads(3).Upload(ctx, uploader.NewUpload(name, data, size))
+	if err != nil {
+		return backup.Receipt{}, target.failure("อัปโหลดข้อมูล", err)
+	}
+	media, err := target.prepare(ctx, ch, &tg.InputMediaUploadedDocument{
+		File: file, ForceFile: true, MimeType: "application/octet-stream",
+		Attributes: []tg.DocumentAttributeClass{&tg.DocumentAttributeFilename{FileName: name}},
+	})
 	if err != nil {
 		return backup.Receipt{}, err
 	}
@@ -31,22 +47,26 @@ func (s *Store) Put(ctx context.Context, channel, key, name string, size int64, 
 		return backup.Receipt{}, err
 	}
 	randomID := int64(binary.LittleEndian.Uint64(buf[:]))
-	res, err := s.client.API().MessagesSendMedia(ctx, &tg.MessagesSendMediaRequest{
-		Peer: s.channels[channel].AsInputPeer(), Silent: true, Message: prefix + key, RandomID: randomID,
-		Media: &tg.InputMediaUploadedDocument{
-			File: file, ForceFile: true, MimeType: "application/octet-stream",
-			Attributes: []tg.DocumentAttributeClass{&tg.DocumentAttributeFilename{FileName: name}},
-		},
+	res, err := api.MessagesSendMedia(ctx, &tg.MessagesSendMediaRequest{
+		Peer: ch.AsInputPeer(), Silent: true, Message: prefix + key, RandomID: randomID, Media: media,
 	})
 	if err != nil {
-		return backup.Receipt{}, err
+		return backup.Receipt{}, target.failure("โพสต์เอกสารลงแชนแนล", err)
 	}
-	channelID := s.channels[channel].ID
-	id, err := sentID(res, randomID, channelID, key)
+	id, err := sentID(res, randomID, ch.ID, key)
 	if err != nil {
-		return backup.Receipt{}, err
+		return backup.Receipt{}, target.failure("ยืนยันข้อความในแชนแนล", err)
 	}
-	return backup.Receipt{MessageID: id, DCID: sentDC(res, id, channelID, key)}, nil
+	// Never substitute the requested DC or the intermediate upload result.
+	dc := sentDC(res, id, ch.ID, key)
+	if dc == 0 && !strings.HasSuffix(key, ".json") {
+		check, cancel := context.WithTimeout(ctx, 8*time.Second)
+		defer cancel()
+		if ids, err := lookupDC(check, api, ch, []backup.DocumentRef{{ID: id, Key: key}}); err == nil {
+			dc = ids[0]
+		}
+	}
+	return backup.Receipt{MessageID: id, DCID: dc}, nil
 }
 
 // Several independent events may be bundled in a single response.

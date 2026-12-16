@@ -1,6 +1,7 @@
 .env
 /data/
 /.build/
+/dist/
 /worker-telegram-backup
 *.exe
 *.log

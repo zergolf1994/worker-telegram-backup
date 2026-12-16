@@ -17,6 +17,7 @@ import (
 
 type Store struct {
 	client   *telegram.Client
+	watch    telegram.Middleware
 	channels map[string]*tg.Channel
 	threads  int
 	limit    int

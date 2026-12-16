@@ -137,7 +137,17 @@ nav button:hover:enabled { background:none;color:var(--ink) }
 nav button[aria-pressed=true] { color:var(--accent) }
 nav button[aria-pressed=true] span { background:#163943 }
 nav button[aria-pressed=true]::after { content:""; position:absolute; inset:auto 0 -1px; height:3px; background:var(--accent);border-radius:2px }
-#destination { margin:17px 0 13px; font-size:14px; color:var(--sub) }
+.upload-target { margin:15px 0 13px; flex-wrap:wrap; gap:8px 16px; font-size:14px; color:var(--sub) }
+#upload-dc-control { display:flex; align-items:center; gap:10px }
+#upload-dc { font:inherit; color:var(--ink); background:var(--panel); padding:6px 9px; min-height:38px; border:1px solid var(--stroke); border-radius:8px }
+#upload-dc:is(:hover,:focus-visible):enabled { border-color:var(--accent) }
+#upload-dc-note { color:var(--sub); font-size:13px; margin:-4px 0 12px; text-align:right }
+button.dc-file.mismatch, .dc-summary .mismatch, .remote-meta .mismatch { color:#ffca7c; text-decoration-color:currentColor }
+@media(max-width:675px) {
+  #upload-dc-control { width:100%; justify-content:space-between }
+  #upload-dc { max-width:70%; min-height:42px; font-size:16px }
+  #upload-dc-note { text-align:left }
+}
 #account-bar,.account-entry { display:flex; align-items:center; justify-content:space-between; gap:12px }
 #account-bar { border:1px solid var(--line); border-radius:11px; margin-top:19px; padding:10px 14px; background:var(--panel) }
 #account-summary { display:flex; gap:6px 24px; flex-wrap:wrap; min-width:0; color:var(--sub); font-size:14px; overflow-wrap:anywhere }

@@ -105,7 +105,21 @@
       <button data-channel="source" aria-pressed="true"><svg class="icon"><use href="#i-source"/></svg>ต้นฉบับ<span id="source-count">0</span></button>
       <button data-channel="processed" aria-pressed="false"><svg class="icon"><use href="#i-processed"/></svg>ประมวลผลแล้ว<span id="processed-count">0</span></button>
     </nav>
-    <div id="destination"></div>
+    <div class="row upload-target">
+      <div id="destination"></div>
+      <label id="upload-dc-control" for="upload-dc" hidden>
+        DC อัปโหลด
+        <select id="upload-dc" aria-describedby="upload-dc-note">
+          <option value="0">Auto · ตามบัญชี</option>
+          <option value="1">DC1 · ไมอามี</option>
+          <option value="2">DC2 · อัมสเตอร์ดัม</option>
+          <option value="3">DC3 · ไมอามี</option>
+          <option value="4">DC4 · อัมสเตอร์ดัม</option>
+          <option value="5">DC5 · สิงคโปร์</option>
+        </select>
+      </label>
+    </div>
+    <p id="upload-dc-note" hidden>ทดลองส่งไป DC ที่เลือกทั้งไฟล์จากเครื่องและ URL · Telegram อาจปฏิเสธหรือเก็บไฟล์ที่ DC อื่น</p>
     <section id="drop">
       <svg class="upload-art" viewBox="0 0 94 82" aria-hidden="true">
         <g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="2">

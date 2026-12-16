@@ -19,6 +19,9 @@ type remoteStatus struct {
 	Name       string     `json:"name"`
 	Channel    string     `json:"channel"`
 	PartSize   int64      `json:"partSize"`
+	UploadDC   int        `json:"uploadDC"`
+	StorageDCs []int      `json:"storageDCs,omitempty"`
+	UnknownDCs int        `json:"unknownDCs,omitempty"`
 	Stage      string     `json:"stage"`
 	Done       int64      `json:"done"`
 	Total      int64      `json:"total"`
@@ -53,7 +56,7 @@ func (q *remoteQueue) busy() bool {
 	return len(q.pending) != 0
 }
 
-func (d *Server) enqueueRemote(w http.ResponseWriter, req *http.Request, channel string, partSize int64) {
+func (d *Server) enqueueRemote(w http.ResponseWriter, req *http.Request, channel string, partSize int64, dc int) {
 	parent := context.Background()
 	if d.control != nil {
 		parent = d.control.ctx
@@ -61,7 +64,7 @@ func (d *Server) enqueueRemote(w http.ResponseWriter, req *http.Request, channel
 	var nonce [16]byte
 	rand.Read(nonce[:])
 	status := remoteStatus{ID: hex.EncodeToString(nonce[:]), Name: remoteFilename(req.URL.Path),
-		Channel: channel, PartSize: partSize, Stage: "queued", route: d.routeKey()}
+		Channel: channel, PartSize: partSize, UploadDC: dc, Stage: "queued", route: d.routeKey()}
 	q := &d.jobs
 	q.mu.Lock()
 	if q.closed || parent.Err() != nil {
@@ -108,14 +111,25 @@ func (d *Server) runRemoteJobs() {
 			return nil
 		}}
 		var fileID, problem string
+		var stored []int
+		var unknown int
 		if ctx.Err() == nil {
-			file, _, reason := d.transferRemote(job.request, job.status.Channel, job.status.PartSize, &progress)
+			file, _, reason := d.transferRemote(job.request, job.status.Channel, job.status.PartSize, job.status.UploadDC, &progress)
 			fileID, problem = file.ID, reason
+			for _, p := range file.Parts {
+				if p.DCID <= 0 {
+					unknown++
+				} else if !slices.Contains(stored, p.DCID) {
+					stored = append(stored, p.DCID)
+				}
+			}
+			slices.Sort(stored)
 		}
 		q.mu.Lock()
 		switch {
 		case fileID != "": // A completed manifest takes precedence over a late cancel.
 			job.status.Stage, job.status.FileID = "done", fileID
+			job.status.StorageDCs, job.status.UnknownDCs = stored, unknown
 		case ctx.Err() != nil:
 			job.status.Stage = "cancelled"
 		default:

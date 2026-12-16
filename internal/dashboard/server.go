@@ -155,8 +155,11 @@ func partNumbers(parts []int) string {
 
 func failureDetails(err error) (int, string) {
 	var check *backup.PartCheckError
+	var uploadErr *tgstore.UploadDCError
 	code, message := 502, "ดำเนินการไม่สำเร็จ ตรวจสอบพื้นที่เก็บข้อมูลและบันทึกของ worker แล้วลองใหม่"
 	switch {
+	case errors.As(err, &uploadErr):
+		code, message = 502, uploadErr.Error()
 	case errors.Is(err, tgstore.ErrStale):
 		code, message = 409, tgstore.ErrStale.Error()
 	case errors.Is(err, tgstore.ErrNoWorker):
@@ -192,24 +195,33 @@ func failureDetails(err error) (int, string) {
 	return code, message
 }
 
+const invalidUploadDC = "เลือก Auto หรือ DC1–DC5 สำหรับการอัปโหลดผ่าน Telegram"
+
 func (d *Server) upload(w http.ResponseWriter, r *http.Request) {
 	if strings.TrimSpace(r.Header.Get("Content-Type")) != "application/octet-stream" {
 		respond(w, 415, map[string]string{"error": "ส่งไฟล์เป็น application/octet-stream"})
 		return
 	}
 	q := r.URL.Query()
-	var f backup.File
-	var err error
+	dc := 0
+	if values, ok := q["uploadDC"]; ok {
+		n, err := strconv.Atoi(q.Get("uploadDC"))
+		if len(values) != 1 || err != nil || !d.service.ValidUploadDC(n) {
+			respond(w, 400, map[string]string{"error": invalidUploadDC})
+			return
+		}
+		dc = n
+	}
+	partSize := d.partSize
 	if v := q.Get("partSizeMB"); v != "" {
 		mb, parseErr := strconv.ParseInt(v, 10, 64)
 		if parseErr != nil || mb < 1 || mb > 1900 {
 			respond(w, 400, map[string]string{"error": "ขนาดต่อส่วนต้องเป็นจำนวนเต็ม 1–1,900 MB"})
 			return
 		}
-		f, err = d.service.UploadWithPartSize(r.Context(), q.Get("channel"), q.Get("name"), r.ContentLength, mb*1000000, r.Body)
-	} else {
-		f, err = d.service.Upload(r.Context(), q.Get("channel"), q.Get("name"), r.ContentLength, r.Body)
+		partSize = mb * 1000000
 	}
+	f, err := d.service.UploadToDC(r.Context(), q.Get("channel"), q.Get("name"), r.ContentLength, partSize, dc, r.Body)
 	if err != nil {
 		failure(w, err)
 		return
