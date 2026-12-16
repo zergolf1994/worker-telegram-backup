@@ -9,6 +9,52 @@ import (
 	"worker-telegram-backup/internal/config"
 )
 
+func TestPublicDashboard(t *testing.T) {
+	for _, public := range []bool{false, true} {
+		address := "127.0.0.1:8896"
+		if public {
+			address = "0.0.0.0:8896"
+		}
+		h, err := NewWorker(t.Context(), config.Config{Mode: "local", Address: address, DataDir: t.TempDir(), PartSize: 500000000}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer h.Close()
+		check := func(method, host, path, origin string, want int) string {
+			t.Helper()
+			r := httptest.NewRequest(method, "http://"+host+":8896"+path, strings.NewReader("testdata"))
+			r.Header.Set("Content-Type", "application/octet-stream")
+			if origin != "" {
+				r.Header.Set("Origin", origin)
+			}
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			if w.Code != want {
+				t.Fatalf("public=%v %s %s %s got %d, want %d", public, host, method, path, w.Code, want)
+			}
+			return w.Body.String()
+		}
+		const ip = "203.0.113.20"
+		want := 403
+		if public {
+			want = 200
+		}
+		for _, path := range []string{"/", "/api/config", "/api/files", "/health"} {
+			check("GET", ip, path, "", want)
+			check("GET", "worker.example", path, "", want)
+			check("GET", "127.0.0.1", path, "", 200)
+		}
+		if body := check("GET", "localhost", "/health", "", 200); !strings.Contains(body, fmt.Sprintf(`"public":%t`, public)) {
+			t.Fatal("incorrect public flag", body)
+		}
+		if public {
+			path := "/api/files?channel=source&name=test.mp4"
+			check("POST", ip, path, "https://other.example", 403)
+			check("POST", ip, path, "http://"+ip+":8896", 201)
+		}
+	}
+}
+
 func TestSetupGateAndLiveSettings(t *testing.T) {
 	dir := t.TempDir()
 	db, err := accounts.Open(dir)

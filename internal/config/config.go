@@ -59,7 +59,11 @@ func Bootstrap() (Config, error) {
 	if err != nil || port < 1 || port > 65535 {
 		return c, errors.New("invalid DASHBOARD_PORT")
 	}
-	c.Address = fmt.Sprintf("127.0.0.1:%d", port)
+	host := env("DASHBOARD_HOST", "127.0.0.1")
+	if host != "127.0.0.1" && host != "0.0.0.0" {
+		return c, errors.New("DASHBOARD_HOST must be 127.0.0.1 or 0.0.0.0")
+	}
+	c.Address = fmt.Sprintf("%s:%d", host, port)
 	c.PartSize = 500000000
 	c.DownloadThreads = 3
 	c.DownloadParallelParts = 1
@@ -68,6 +72,8 @@ func Bootstrap() (Config, error) {
 }
 
 var phonePattern = regexp.MustCompile(`^\+[1-9][0-9]{6,14}$`)
+
+func (c Config) PublicDashboard() bool { return strings.HasPrefix(c.Address, "0.0.0.0:") }
 
 func (c Config) Ready() bool { return c.Mode == "local" || c.APIID != 0 && c.APIHash != "" }
 

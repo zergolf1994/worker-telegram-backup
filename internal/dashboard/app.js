@@ -306,7 +306,7 @@ async function copyStream(f, trigger) {
         byId("player-copy-label").textContent = "คัดลอก URL";
       }, 2500);
     } else {
-      notice("คัดลอก URL สตรีมแล้ว · ใช้ในเครื่องนี้ขณะ Worker ทำงาน");
+      notice("คัดลอก URL สตรีมแล้ว · ใช้ได้ขณะ Worker ทำงาน");
     }
   } catch {
     manualURL.value = url;
@@ -506,7 +506,7 @@ function fileRow(f) {
       play.setAttribute("aria-label", "เล่น " + f.name);
       play.disabled = working || state.pool?.stream === 0;
       const copy = button("คัดลอก URL", "link", "copy-link", () => copyStream(f, copy));
-      copy.title = "คัดลอก URL สตรีมสำหรับเปิดในเครื่องนี้";
+      copy.title = "คัดลอก URL สตรีม";
       copy.setAttribute("aria-label", "คัดลอก URL สตรีม " + f.name);
       actions.append(play, copy);
     }

@@ -8,10 +8,13 @@ APP=worker-telegram-backup
 APP_DIR="/opt/$APP"
 BIN="$APP_DIR/$APP"
 ENV_FILE="$APP_DIR/.env"
+FIREWALL_FILE="$APP_DIR/.dashboard-firewall"
 UNIT="$APP.service"
 UNIT_PATH="/etc/systemd/system/$UNIT"
 RELEASES="https://github.com/zergolf1994/worker-telegram-backup/releases"
 port=''
+host=''
+access=''
 mode=''
 version=''
 uninstall=false
@@ -25,11 +28,13 @@ fail() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 usage() {
     cat <<'HELP'
 worker-telegram-backup installer for Linux with systemd
-  sudo bash install.sh [--port 8896] [--mode telegram|local] [--version v0.0.1]
+  sudo bash install.sh [--public|--private] [--port 8896] [--mode telegram|local] [--version v0.0.2]
   sudo bash install.sh --uninstall
 
 By default, download the latest GitHub Release. Re-run to update.
-  --port PORT    Dashboard on 127.0.0.1 (default 8896)
+  --public       Listen on all IPv4 interfaces without a password (testing only)
+  --private      Listen on 127.0.0.1 only (default on fresh installations)
+  --port PORT    Dashboard TCP port (default 8896)
   --mode MODE    telegram (default) or local (disk-only trial)
   --version TAG  Use the specified release tag instead of latest
   --uninstall    Remove service and binary, keep .env and data
@@ -50,6 +55,10 @@ parse_args() {
         case "$1" in
             -h|--help) usage; exit 0 ;;
             --uninstall) uninstall=true; shift ;;
+            --public|--private)
+                [[ -z $access ]] || fail 'Choose --public or --private, not both.'
+                access=$1
+                shift ;;
             --port|--mode|--version)
                 (( $# >= 2 )) || fail "Missing value for $1"
                 case "$1" in
@@ -63,8 +72,59 @@ parse_args() {
             *) fail "Unknown option $1. See --help." ;;
         esac
     done
-    if $uninstall && [[ -n $version$port$mode ]]; then
+    if $uninstall && [[ -n $version$port$mode$access ]]; then
         fail '--uninstall cannot be combined with install options.'
+    fi
+}
+
+# Only withdraw a rule that this installation added. Never enable, flush or
+# reload the host firewall, and leave pre-existing allowances alone.
+close_firewall() {
+    [[ -f $FIREWALL_FILE ]] || return 0
+    local kind old_port zone status
+    read -r kind old_port zone < "$FIREWALL_FILE"
+    check_port "$old_port"
+    case "$kind" in
+        ufw)
+            status=$(LC_ALL=C ufw status)
+            if grep -Eq "^$old_port/tcp[[:space:]]+ALLOW[[:space:]]+Anywhere[[:space:]]+# $APP[[:space:]]*$" <<< "$status"; then
+                ufw --force delete allow proto tcp from 0.0.0.0/0 to any port "$old_port"
+            fi ;;
+        firewalld)
+            if firewall-cmd --permanent --zone="$zone" --query-port="$old_port/tcp" >/dev/null; then
+                firewall-cmd --permanent --zone="$zone" --remove-port="$old_port/tcp"
+            fi
+            if firewall-cmd --zone="$zone" --query-port="$old_port/tcp" >/dev/null; then
+                firewall-cmd --zone="$zone" --remove-port="$old_port/tcp"
+            fi ;;
+        *) fail "Check $FIREWALL_FILE before modifying firewall rules." ;;
+    esac
+    rm -f -- "$FIREWALL_FILE"
+}
+
+open_firewall() {
+    local kind old_port zone status
+    if [[ -f $FIREWALL_FILE ]]; then
+        read -r kind old_port zone < "$FIREWALL_FILE"
+        if [[ $old_port == "$port" ]]; then return; fi
+        close_firewall
+    fi
+    if command -v ufw >/dev/null && status=$(LC_ALL=C ufw status) && [[ $status == 'Status: active'* ]]; then
+        if grep -Eq "^$port/tcp[[:space:]]+ALLOW[[:space:]]+Anywhere" <<< "$status"; then return; fi
+        ufw allow proto tcp from 0.0.0.0/0 to any port "$port" comment "$APP"
+        echo "ufw $port" > "$FIREWALL_FILE"
+    elif command -v firewall-cmd >/dev/null && firewall-cmd --state >/dev/null 2>&1; then
+        zone=$(firewall-cmd --get-default-zone)
+        if firewall-cmd --zone="$zone" --query-port="$port/tcp" >/dev/null; then return; fi
+        if firewall-cmd --permanent --zone="$zone" --query-port="$port/tcp" >/dev/null; then
+            firewall-cmd --zone="$zone" --add-port="$port/tcp"
+            return
+        fi
+        firewall-cmd --zone="$zone" --add-port="$port/tcp"
+        echo "firewalld $port $zone" > "$FIREWALL_FILE"
+        firewall-cmd --permanent --zone="$zone" --add-port="$port/tcp"
+    else
+        echo "No active UFW or firewalld detected. Check any other firewall for TCP $port."
     fi
 }
 
@@ -78,7 +138,7 @@ uninstall_service() {
     echo "Removed $UNIT and the binary. Kept $ENV_FILE, $APP_DIR/data and the service account."
 }
 
-# Read only the three bootstrap settings. Never execute the contents of .env.
+# Never execute the contents of .env.
 read_setting() {
     awk -v key="$1" '
         { sub(/^[[:space:]]*/, ""); sub(/^export[[:space:]]+/, "") }
@@ -96,12 +156,22 @@ read_setting() {
 prepare_env() {
     local data_dir='./data' preserve=false
     if [[ -f $ENV_FILE ]]; then
-        if [[ -z $port && -z $mode ]]; then preserve=true; fi
+        if [[ -z $port && -z $mode && -z $access ]]; then preserve=true; fi
+        host=$(read_setting DASHBOARD_HOST)
         if [[ -z $port ]]; then port=$(read_setting DASHBOARD_PORT); fi
         if [[ -z $mode ]]; then mode=$(read_setting BACKUP_MODE); fi
         data_dir=$(read_setting DATA_DIR)
     fi
     port=${port:-8896}
+    case "$access" in
+        --public)  host=0.0.0.0 ;;
+        --private) host=127.0.0.1 ;;
+        *)         host=${host:-127.0.0.1} ;;
+    esac
+    [[ $host == 127.0.0.1 || $host == 0.0.0.0 ]] || fail 'Invalid DASHBOARD_HOST in .env'
+    if [[ $host == 0.0.0.0 ]]; then
+        echo 'WARNING: Public HTTP without a password. Anyone who can reach this port can manage accounts and delete files.' >&2
+    fi
     mode=${mode:-telegram}
     data_dir=${data_dir:-./data}
     check_port "$port"
@@ -116,10 +186,10 @@ prepare_env() {
     fi
     if [[ -f $ENV_FILE ]]; then
         # Keep unrelated settings, including legacy values used during migration.
-        awk '!/^[[:space:]]*(export[[:space:]]+)?(DASHBOARD_PORT|BACKUP_MODE|DATA_DIR)[[:space:]]*=/' \
+        awk '!/^[[:space:]]*(export[[:space:]]+)?(DASHBOARD_HOST|DASHBOARD_PORT|BACKUP_MODE|DATA_DIR)[[:space:]]*=/' \
             "$ENV_FILE" > "$work/env"
     fi
-    printf 'BACKUP_MODE=%s\nDASHBOARD_PORT=%s\nDATA_DIR=%s\n' "$mode" "$port" "$data_dir" >> "$work/env"
+    printf 'BACKUP_MODE=%s\nDASHBOARD_HOST=%s\nDASHBOARD_PORT=%s\nDATA_DIR=%s\n' "$mode" "$host" "$port" "$data_dir" >> "$work/env"
 }
 
 download() {
@@ -185,6 +255,11 @@ healthy() {
         if systemctl is-active --quiet "$UNIT" &&
             response=$(curl -q -fs --noproxy '*' --max-time 2 "http://127.0.0.1:$port/health") &&
             [[ $response == *'"status":"ok"'* && $response == *"\"mode\":\"$mode\""* ]]; then
+            if [[ $host == 0.0.0.0 && $response != *'"public":true'* ]]; then
+                echo 'Public mode requires a worker release with DASHBOARD_HOST support (v0.0.2 or newer).' >&2
+                return 1
+            fi
+            if [[ $host == 127.0.0.1 && $response == *'"public":true'* ]]; then return 1; fi
             return 0
         fi
         sleep 1
@@ -254,10 +329,10 @@ main() {
     done
     exec 9>"/run/$APP.install.lock"
     flock -n 9 || fail 'Another installation is running.'
-    for path in "$APP_DIR" "$APP_DIR/data" "$BIN" "$ENV_FILE" "$UNIT_PATH"; do
+    for path in "$APP_DIR" "$APP_DIR/data" "$BIN" "$ENV_FILE" "$UNIT_PATH" "$FIREWALL_FILE"; do
         [[ ! -L $path ]] || fail "Refusing symlink: $path"
     done
-    if $uninstall; then uninstall_service; return; fi
+    if $uninstall; then uninstall_service; close_firewall; return; fi
     for cmd in curl awk od tr install mktemp useradd; do
         command -v "$cmd" >/dev/null || fail "Missing command: $cmd"
     done
@@ -265,13 +340,28 @@ main() {
     work=$(mktemp -d "$APP_DIR/.install.XXXXXXXX")
     trap cleanup EXIT
     prepare_env
-    download
+    # Closing public access must also work when GitHub is unavailable.
+    if [[ $access == --private && -z $version && -f $BIN ]]; then
+        cp -- "$BIN" "$work/binary"
+    else
+        download
+    fi
     prepare_service
     activate
     echo "$UNIT is running ($mode) and enabled at boot."
-    echo "Dashboard: http://127.0.0.1:$port"
-    echo "SSH from your computer: ssh -N -L 127.0.0.1:18896:127.0.0.1:$port USER@SERVER"
-    echo "Then browse to http://127.0.0.1:18896"
+    if [[ $host == 0.0.0.0 ]]; then
+        open_firewall
+        local ip
+        ip=$(hostname -I 2>/dev/null | awk '{for(i=1;i<=NF;i++) if ($i ~ /^[0-9]+\./) {print $i; exit}}' || true)
+        echo "Dashboard: http://${ip:-SERVER_IP}:$port"
+        echo "If behind NAT or a provider firewall, allow TCP $port to the server IPv4 address."
+        echo "Return to localhost: sudo bash install.sh --private"
+    else
+        close_firewall
+        echo "Dashboard: http://127.0.0.1:$port"
+        echo "SSH from your computer: ssh -N -L 127.0.0.1:18896:127.0.0.1:$port USER@SERVER"
+        echo "Then browse to http://127.0.0.1:18896"
+    fi
     echo "Logs: sudo journalctl -u $UNIT -f"
 }
 

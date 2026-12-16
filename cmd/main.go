@@ -227,6 +227,9 @@ func serve(ctx context.Context, ln net.Listener, cfg config.Config, db *accounts
 		BaseContext: func(net.Listener) context.Context { return ctx },
 	}
 	log.Printf("Telegram Backup | %s | http://%s", cfg.Mode, cfg.Address)
+	if cfg.PublicDashboard() {
+		log.Print("WARNING: Public HTTP dashboard has no authentication. Anyone able to reach it can manage accounts and delete files.")
+	}
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(ln) }()
 	select {

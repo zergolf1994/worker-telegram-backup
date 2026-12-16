@@ -2,6 +2,22 @@ package config
 
 import "testing"
 
+func TestDashboardHost(t *testing.T) {
+	t.Setenv("BACKUP_MODE", "local")
+	t.Setenv("DASHBOARD_PORT", "8896")
+	for host, want := range map[string]string{"": "127.0.0.1:8896", "127.0.0.1": "127.0.0.1:8896", "0.0.0.0": "0.0.0.0:8896"} {
+		t.Setenv("DASHBOARD_HOST", host)
+		c, err := Bootstrap()
+		if err != nil || c.Address != want {
+			t.Fatalf("host %q gave %q, %v", host, c.Address, err)
+		}
+	}
+	t.Setenv("DASHBOARD_HOST", "0.0.0.0:1234")
+	if _, err := Bootstrap(); err == nil {
+		t.Fatal("invalid dashboard host accepted")
+	}
+}
+
 func legacyFromEnv() (Config, error) {
 	c, err := Bootstrap()
 	if err != nil {

@@ -1,4 +1,4 @@
-// Package dashboard exposes the worker on localhost and embeds its web UI.
+// Package dashboard serves the worker API and embedded web UI.
 package dashboard
 
 import (
@@ -58,6 +58,8 @@ func New(s *backup.Service, mode string, partSize int64, staging string, paralle
 }
 
 func (d *Server) mount(mode string) {
+	// The listener is fixed at startup, independent of live account changes.
+	public := d.control != nil && d.control.cfg.PublicDashboard()
 	d.remote = newRemoteClient()
 	d.pending = make(map[string]ticket)
 	mux := http.NewServeMux()
@@ -69,7 +71,7 @@ func (d *Server) mount(mode string) {
 		d.accountRoutes(mux)
 	}
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
-		respond(w, 200, map[string]string{"status": "ok", "mode": mode})
+		respond(w, 200, map[string]any{"status": "ok", "mode": mode, "public": public})
 	})
 	mux.HandleFunc("GET /api/files", func(w http.ResponseWriter, r *http.Request) {
 		s := d.service
@@ -117,7 +119,7 @@ func (d *Server) mount(mode string) {
 		if h, _, err := net.SplitHostPort(host); err == nil {
 			host = h
 		}
-		if host != "127.0.0.1" && host != "localhost" {
+		if !public && host != "127.0.0.1" && host != "localhost" {
 			http.Error(w, "Local requests only", http.StatusForbidden)
 			return
 		}
