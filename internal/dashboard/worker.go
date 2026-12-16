@@ -99,8 +99,10 @@ func (d *Server) applyConfig(c config.Config, persist bool) error {
 // This response is intentionally separate from the config and request types.
 // Clients never receive stored API credentials, the phone, or session bytes.
 func publicConfig(c config.Config) map[string]any {
+	c.UploadSettings = c.UploadSettings.Effective()
 	return map[string]any{
 		"mode": c.Mode, "version": c.Version, "ready": c.Ready(), "hasApp": c.APIID > 0 && c.APIHash != "", "hasPhone": c.Phone != "",
+		"uploadThreads": c.UploadThreads, "uploadConnections": c.UploadConnections, "uploadParallelParts": c.UploadParallelParts, "uploadMaxThreads": c.UploadMaxThreads,
 		"uploadDC": c.UploadDC, "uploadMediaOnly": c.UploadMediaOnly,
 		"partSizeMB": c.PartSize / 1000000, "downloadThreads": c.DownloadThreads,
 		"parallelParts": c.DownloadParallelParts, "maxThreads": c.DownloadMaxThreads,
@@ -118,14 +120,15 @@ func (d *Server) writeConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var p struct {
-		Version                                    int64
-		PartSizeMB                                 int64
-		UploadDC                                   *int
-		UploadMediaOnly                            *bool
-		DownloadThreads, ParallelParts, MaxThreads int
-		APIID                                      int
-		APIHash, Phone                             string
-		ClearPhone                                 bool
+		Version                                                                 int64
+		PartSizeMB                                                              int64
+		UploadDC                                                                *int
+		UploadMediaOnly                                                         *bool
+		UploadThreads, UploadConnections, UploadParallelParts, UploadMaxThreads *int
+		DownloadThreads, ParallelParts, MaxThreads                              int
+		APIID                                                                   int
+		APIHash, Phone                                                          string
+		ClearPhone                                                              bool
 	}
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 	dec.DisallowUnknownFields()
@@ -168,6 +171,25 @@ func (d *Server) writeConfig(w http.ResponseWriter, r *http.Request) {
 		}
 		if p.UploadMediaOnly != nil {
 			c.UploadMediaOnly = *p.UploadMediaOnly
+		}
+	}
+	if p.UploadThreads != nil || p.UploadConnections != nil || p.UploadParallelParts != nil || p.UploadMaxThreads != nil {
+		c.UploadSettings = c.UploadSettings.Effective()
+		if p.UploadThreads != nil {
+			c.UploadThreads = *p.UploadThreads
+		}
+		if p.UploadConnections != nil {
+			c.UploadConnections = *p.UploadConnections
+		}
+		if p.UploadParallelParts != nil {
+			c.UploadParallelParts = *p.UploadParallelParts
+		}
+		if p.UploadMaxThreads != nil {
+			c.UploadMaxThreads = *p.UploadMaxThreads
+		}
+		if err := c.UploadSettings.ValidateUpload(); err != nil {
+			fail(400, err.Error())
+			return
 		}
 	}
 	c.DownloadThreads = p.DownloadThreads

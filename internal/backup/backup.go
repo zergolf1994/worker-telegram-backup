@@ -283,6 +283,23 @@ func (s *Service) UploadToDC(ctx context.Context, channel, name string, size, pa
 
 func (s *Service) send(ctx context.Context, f *File, partSize int64, src io.Reader) error {
 	whole := sha256.New()
+	count := int((f.Size-1)/partSize + 1)
+	width, threads, dir := 1, 1, ""
+	st, ok := s.store.(partStager)
+	if ok && count > 1 {
+		width, threads, dir = st.UploadPlan(count)
+	}
+	if width > 1 {
+		if err := s.sendParallel(ctx, f, partSize, src, whole, st, width, threads, dir); err != nil {
+			return err
+		}
+	} else if err := s.sendSerial(ctx, f, partSize, src, whole); err != nil {
+		return err
+	}
+	return s.finishUpload(ctx, f, hex.EncodeToString(whole.Sum(nil)))
+}
+
+func (s *Service) sendSerial(ctx context.Context, f *File, partSize int64, src io.Reader, whole io.Writer) error {
 	for remaining := f.Size; remaining > 0; {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -309,7 +326,11 @@ func (s *Service) send(ctx context.Context, f *File, partSize int64, src io.Read
 		}
 		remaining -= length
 	}
-	f.SHA256 = hex.EncodeToString(whole.Sum(nil))
+	return nil
+}
+
+func (s *Service) finishUpload(ctx context.Context, f *File, checksum string) error {
+	f.SHA256 = checksum
 	f.State = "ready"
 	data, err := json.Marshal(f)
 	if err != nil {

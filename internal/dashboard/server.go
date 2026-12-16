@@ -24,7 +24,7 @@ import (
 	"worker-telegram-backup/internal/tgstore"
 )
 
-//go:embed index.html app.css app.js remote.js accounts.js benchmark.js worker.js worker.css icon.svg
+//go:embed index.html app.css app.js remote.js accounts.js benchmark.js worker.js upload-speed.js worker.css icon.svg
 var assets embed.FS
 
 type ticket struct {
@@ -38,6 +38,7 @@ type Server struct {
 	remote        *http.Client
 	jobs          remoteQueue
 	uploads       uploadResults
+	uploadGate    sync.RWMutex
 	uploadTarget  backup.UploadTarget
 	control       *workerControl
 	partSize      int64
@@ -88,6 +89,7 @@ func (d *Server) mount(mode string) {
 	mux.HandleFunc("POST /api/dc", d.dcInfo)
 	mux.HandleFunc("POST /api/files/{id}/dc", d.fileDC)
 	mux.HandleFunc("POST /api/files", d.upload)
+	mux.HandleFunc("POST /api/files/upload-benchmark", d.uploadBenchmark)
 	mux.HandleFunc("GET /api/files/upload-result", d.uploadResult)
 	mux.HandleFunc("POST /api/files/remote", d.remoteUpload)
 	mux.HandleFunc("GET /api/files/remote/jobs", d.listRemoteJobs)
@@ -115,6 +117,13 @@ func (d *Server) mount(mode string) {
 				respond(w, 409, map[string]string{"error": "บัญชีหรือแชนแนลเปลี่ยนไป กรุณารีเฟรชก่อนส่งคำขออีกครั้ง"})
 				return
 			}
+		}
+		if r.Method == http.MethodPost && (r.URL.Path == "/api/files" || r.URL.Path == "/api/files/remote") {
+			if !d.uploadGate.TryRLock() {
+				respond(w, 409, map[string]string{"error": "รอให้ทดสอบอัปโหลดเสร็จก่อน"})
+				return
+			}
+			defer d.uploadGate.RUnlock()
 		}
 		mux.ServeHTTP(w, r)
 	}))

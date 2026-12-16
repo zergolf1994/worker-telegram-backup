@@ -17,8 +17,8 @@ const configAAD = "telegram-worker-credentials-v1"
 func (db *DB) WorkerConfig(base config.Config) (config.Config, error) {
 	c := base
 	var sealed []byte
-	err := db.QueryRow(`SELECT version,part_bytes,threads,parallel_parts,max_threads,credentials,upload_dc,upload_media_only
- FROM worker_config WHERE singleton=1`).Scan(&c.Version, &c.PartSize, &c.DownloadThreads, &c.DownloadParallelParts, &c.DownloadMaxThreads, &sealed, &c.UploadDC, &c.UploadMediaOnly)
+	err := db.QueryRow(`SELECT version,part_bytes,threads,parallel_parts,max_threads,credentials,upload_dc,upload_media_only,upload_threads,upload_connections,upload_parallel_parts,upload_max_threads
+ FROM worker_config WHERE singleton=1`).Scan(&c.Version, &c.PartSize, &c.DownloadThreads, &c.DownloadParallelParts, &c.DownloadMaxThreads, &sealed, &c.UploadDC, &c.UploadMediaOnly, &c.UploadThreads, &c.UploadConnections, &c.UploadParallelParts, &c.UploadMaxThreads)
 	if errors.Is(err, sql.ErrNoRows) {
 		c, err = config.Legacy(base)
 		if err != nil {
@@ -60,11 +60,13 @@ func (db *DB) SaveWorker(c config.Config) error {
 		return err
 	}
 	sealed := db.box.Seal(nil, nil, data, []byte(configAAD))
-	res, err := db.Exec(`INSERT INTO worker_config(singleton,version,part_bytes,threads,parallel_parts,max_threads,credentials,upload_dc,upload_media_only)
- VALUES(1,?,?,?,?,?,?,?,?) ON CONFLICT(singleton) DO UPDATE SET version=excluded.version,part_bytes=excluded.part_bytes,
+	res, err := db.Exec(`INSERT INTO worker_config(singleton,version,part_bytes,threads,parallel_parts,max_threads,credentials,upload_dc,upload_media_only,upload_threads,upload_connections,upload_parallel_parts,upload_max_threads)
+ VALUES(1,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(singleton) DO UPDATE SET version=excluded.version,part_bytes=excluded.part_bytes,
  threads=excluded.threads,parallel_parts=excluded.parallel_parts,max_threads=excluded.max_threads,credentials=excluded.credentials,
- upload_dc=excluded.upload_dc, upload_media_only=excluded.upload_media_only
- WHERE worker_config.version=?`, c.Version+1, c.PartSize, c.DownloadThreads, c.DownloadParallelParts, c.DownloadMaxThreads, sealed, c.UploadDC, c.UploadMediaOnly, c.Version)
+ upload_dc=excluded.upload_dc, upload_media_only=excluded.upload_media_only,
+ upload_threads=excluded.upload_threads,upload_connections=excluded.upload_connections,
+ upload_parallel_parts=excluded.upload_parallel_parts,upload_max_threads=excluded.upload_max_threads
+ WHERE worker_config.version=?`, c.Version+1, c.PartSize, c.DownloadThreads, c.DownloadParallelParts, c.DownloadMaxThreads, sealed, c.UploadDC, c.UploadMediaOnly, c.UploadThreads, c.UploadConnections, c.UploadParallelParts, c.UploadMaxThreads, c.Version)
 	if err != nil {
 		return err
 	}

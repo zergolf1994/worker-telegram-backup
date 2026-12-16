@@ -58,14 +58,14 @@ func (t *dcUpload) failure(stage string, err error) error {
 }
 
 func (s *Store) BeginUploadDC(ctx context.Context, target backup.UploadTarget) (context.Context, func(), error) {
-	return openUploadDC(ctx, target, s.CurrentDC(), s.watch, s.client.DC, s.client.MediaOnly)
+	return openUploadDC(ctx, target, s.CurrentDC(), s.watch, s.client.DC, s.client.MediaOnly, s.uploadConnections)
 }
 
 type openPool func(context.Context, int, int64) (telegram.CloseInvoker, error)
 
 // Keep the account's primary connection untouched. Unlike FileDC, this pool
 // cannot transparently follow FILE_MIGRATE to a different upload target.
-func openUploadDC(ctx context.Context, dest backup.UploadTarget, home int, watch telegram.Middleware, regular, media openPool) (context.Context, func(), error) {
+func openUploadDC(ctx context.Context, dest backup.UploadTarget, home int, watch telegram.Middleware, regular, media openPool, sizes ...int64) (context.Context, func(), error) {
 	if !dest.Valid() || dest.DC == 0 {
 		return ctx, nil, backup.ErrInvalid
 	}
@@ -74,7 +74,11 @@ func openUploadDC(ctx context.Context, dest backup.UploadTarget, home int, watch
 	if dest.MediaOnly {
 		open = media
 	}
-	pool, err := open(ctx, dest.DC, 3)
+	size := int64(3)
+	if len(sizes) > 0 && sizes[0] > 0 {
+		size = sizes[0]
+	}
+	pool, err := open(ctx, dest.DC, size)
 	if err != nil {
 		return ctx, nil, target.failure("เชื่อมต่อ", err)
 	}
@@ -89,7 +93,7 @@ func openUploadDC(ctx context.Context, dest backup.UploadTarget, home int, watch
 	var metadata telegram.CloseInvoker
 	if dest.MediaOnly && dest.DC != home {
 		// messages.uploadMedia is a regular RPC, not a media transfer. Only
-		// open this pool once DC4 accepted the bytes. Parts are sent serially.
+		// open this pool after DC4 accepted the bytes. Publishing is serialized.
 		target.documents = nil
 		target.openDocuments = func(ctx context.Context) (*tg.Client, error) {
 			conn, err := regular(ctx, dest.DC, 1)

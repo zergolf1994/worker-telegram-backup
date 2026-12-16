@@ -6,6 +6,16 @@
   const open = byId("worker-open"), back = byId("worker-back"), save = byId("worker-save");
   const id = byId("setting-id"), hash = byId("setting-hash"), phone = byId("setting-phone"), clear = byId("clear-phone");
   const fields = { partSizeMB: "setting-size", downloadThreads: "setting-threads", parallelParts: "setting-parallel", maxThreads: "setting-max" };
+  const uploadFields = {uploadThreads:"up-threads", uploadConnections:"up-connections", uploadParallelParts:"up-parts", uploadMaxThreads:"up-limit"};
+  function showPlan() {
+    const [threads, connections, parts, limit] = Object.values(uploadFields).map(key=>byId(key).valueAsNumber);
+    const cap = Math.min(connections,limit), width = Math.min(parts,cap);
+    const per = Math.min(threads, Math.floor(cap/width));
+    byId("up-plan").textContent = !(width > 0 && per > 0) ? "กรอกจำนวนเต็มในช่วงที่กำหนด" :
+      "ไฟล์ส่วนเดียวใช้สูงสุด " + Math.min(threads,cap) + " เธรด · ไฟล์หลายส่วนส่งได้ " + width + " ส่วนพร้อมกัน × " + per + " เธรด" +
+      (width > 1 ? " · ใช้ดิสก์ชั่วคราวสูงสุด " + bytes(width * (byId("setting-size").valueAsNumber || 0) * 1e6) + " ต่อไฟล์ที่ขนาดนี้" : "");
+  }
+  for (const key of [...Object.values(uploadFields),"setting-size"]) byId(key).addEventListener("input",showPlan);
   let config, first = true, editing = false;
   const dc = byId("setting-upload-dc"), dcNote = byId("setting-dc-note");
   function showRouteNote() {
@@ -56,6 +66,12 @@
     byId("phone-info").textContent = config.hasPhone ? "กรอกเบอร์ใหม่เพื่อเปลี่ยน หรือเว้นว่างเพื่อใช้เบอร์เดิม" : "ใส่รหัสประเทศด้วย เว้นว่างได้หากใช้ QR หรือ Bot Token";
     byId("clear-phone-label").hidden = !config.hasPhone;
     for (const [key, element] of Object.entries(fields)) byId(element).value = config[key];
+    byId("upload-tuning").hidden = config.mode !== "telegram";
+    for (const [key, element] of Object.entries(uploadFields)) {
+      byId(element).disabled = config.mode !== "telegram";
+      byId(element).value = config[key] ?? "";
+    }
+    showPlan();
   }
   clear.onchange = () => {
     phone.disabled = clear.checked;
@@ -97,13 +113,23 @@
     if (!login.hidden) next(true).catch(failure);
   });
   byId("setup-edit").onclick = edit;
-  open.onclick = async () => {
+  open.onclick = () => editWorker();
+  document.addEventListener("apply-upload-speed", e => editWorker(e.detail));
+  async function editWorker(speed) {
     if (!byId("queue").hidden || state.remoteBusy || busy.size) return notice("รอให้งานเสร็จก่อนแก้ไขการตั้งค่า");
     try {
       config = await api("/api/config");
       edit();
+      if (speed) {
+        byId("up-threads").value = byId("up-connections").value = speed;
+        byId("up-parts").value = 1;
+        byId("up-limit").value = Math.max(speed, config.uploadMaxThreads);
+        lead.textContent = "เลือกค่าที่เร็วที่สุดจากผลทดสอบแล้ว ตรวจค่าอัปโหลดแล้วกดบันทึกเพื่อใช้งาน";
+        showPlan();
+        byId("up-threads").focus();
+      }
     } catch (e) { warn(e.message); }
-  };
+  }
   back.onclick = () => {
     form.reset();
     next().catch(failure);
@@ -116,6 +142,7 @@
       phone: phone.value.trim(), clearPhone: clear.checked };
     for (const [key, element] of Object.entries(fields)) body[key] = byId(element).valueAsNumber;
     if (config.mode === "telegram") {
+      for (const [key, element] of Object.entries(uploadFields)) body[key] = byId(element).valueAsNumber;
       body.uploadMediaOnly = dc.value === "media4";
       body.uploadDC = body.uploadMediaOnly ? 4 : Number(dc.value);
     }

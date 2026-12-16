@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"math/rand/v2"
+	"path/filepath"
 	"time"
 
 	"github.com/gotd/td/tg"
@@ -170,12 +171,33 @@ func (r *route) BeginUploadDC(ctx context.Context, target backup.UploadTarget) (
 	return st.BeginUploadDC(ctx, target)
 }
 
-func (r *route) Put(ctx context.Context, c, key, name string, size int64, data io.Reader) (backup.Receipt, error) {
+func (r *route) UploadPlan(count int) (int, int, string) {
+	cfg := r.manager.cfg
+	width, threads := cfg.UploadSettings.Plan(count)
+	return width, threads, filepath.Join(cfg.DataDir, "tmp")
+}
+
+func (r *route) StagePart(ctx context.Context, c, key, name string, size int64, data io.Reader, threads int) (backup.PublishPart, error) {
+	slots := r.manager.uploadSlots
+	if err := slots.Acquire(ctx, int64(threads)); err != nil {
+		return nil, err
+	}
+	defer slots.Release(int64(threads))
 	st, err := r.resolve(ctx, backup.UploadJob)
+	if err != nil {
+		return nil, err
+	}
+	ctx = context.WithValue(ctx, uploadThreadsKey{}, threads)
+	return stageDocument(ctx, st.client.API(), st.channels[c], key, name, size, io.TeeReader(data, r.counter(ctx)), st.client.Uploader())
+}
+
+func (r *route) Put(ctx context.Context, c, key, name string, size int64, data io.Reader) (backup.Receipt, error) {
+	_, threads, _ := r.UploadPlan(1)
+	publish, err := r.StagePart(ctx, c, key, name, size, data, threads)
 	if err != nil {
 		return backup.Receipt{}, err
 	}
-	return st.Put(ctx, c, key, name, size, io.TeeReader(data, r.counter(ctx)))
+	return publish(ctx)
 }
 func (r *route) Delete(ctx context.Context, c, key string, id int64) error {
 	st, err := r.resolve(ctx, backup.DeleteJob)

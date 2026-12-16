@@ -13,6 +13,7 @@
   <script src="/accounts.js" defer></script>
   <script src="/benchmark.js" defer></script>
   <script src="/worker.js" defer></script>
+  <script src="/upload-speed.js" defer></script>
 </head>
 <body>
   <svg xmlns="http://www.w3.org/2000/svg" class="definitions" aria-hidden="true">
@@ -66,7 +67,7 @@
           </div>
         </div>
         <div class="setup-section">
-          <h2>การโอนไฟล์</h2>
+          <h2>การอัปโหลด</h2>
           <div id="worker-upload-route" hidden>
             <label for="setting-upload-dc">DC อัปโหลด
               <select id="setting-upload-dc" aria-describedby="setting-dc-note">
@@ -81,6 +82,18 @@
             </label>
             <p class="note" id="setting-dc-note" aria-live="polite"></p>
           </div>
+          <div id="upload-tuning">
+            <div class="transfer-fields">
+              <label>เธรดอัปโหลดต่อส่วน<input id="up-threads" type="number" min="1" max="32" required><span>1–32 เธรด</span></label>
+              <label>การเชื่อมต่อ<input id="up-connections" type="number" min="1" max="32" required><span>1–32 ต่อบัญชีใน Auto</span></label>
+              <label>ส่วนที่ส่งพร้อมกัน<input id="up-parts" type="number" min="1" max="8" required><span>1–8 ส่วน</span></label>
+              <label>เธรดอัปโหลดรวม<input id="up-limit" type="number" min="1" max="32" required><span>1–32 ทั้ง Worker</span></label>
+            </div>
+            <p id="up-plan" class="note" aria-live="polite"></p>
+          </div>
+        </div>
+        <div class="setup-section">
+          <h2>ขนาดไฟล์และการดาวน์โหลด</h2>
           <div class="transfer-fields">
             <label>ขนาดต่อส่วน (MB)<input id="setting-size" type="number" required min="1" max="1900"><span>1–1,900 MB</span></label>
             <label>เธรดต่อส่วน<input id="setting-threads" type="number" required min="1" max="4"><span>1–4 เธรด</span></label>
@@ -109,6 +122,7 @@
     <div class="titlebar">
       <h1>คลังไฟล์สำรอง</h1>
       <div class="title-actions">
+        <button id="speed-open" hidden><svg class="icon"><use href="#i-speed"/></svg>ทดสอบอัปโหลด</button>
         <button id="dc-open" title="ตรวจ DC ของบัญชีและการเชื่อมต่อ"><svg class="icon"><use href="#i-dc"/></svg><span>ตรวจ DC</span></button>
         <button id="merge"><svg class="icon"><use href="#i-merge"/></svg>รวมไฟล์</button>
       </div>
@@ -187,6 +201,38 @@
       </div>
     </section>
   </main>
+  <dialog id="speed-dialog" aria-labelledby="speed-title">
+    <div class="row">
+      <h2 id="speed-title">ทดสอบความเร็วอัปโหลด</h2>
+      <button id="speed-close" class="square quiet" data-close aria-label="ปิดการทดสอบ"><svg class="icon"><use href="#i-close"/></svg></button>
+    </div>
+    <p class="note" id="speed-target"></p>
+    <div class="speed-source">
+      <label for="speed-size">ไฟล์ทดสอบ</label>
+      <select id="speed-size">
+        <option value="25">สร้างบน Worker · 25 MB</option>
+        <option value="50" selected>สร้างบน Worker · 50 MB</option>
+        <option value="100">สร้างบน Worker · 100 MB</option>
+        <option value="250">สร้างบน Worker · 250 MB</option>
+        <option value="file">เลือกไฟล์จากเครื่อง · 16–500 MB</option>
+      </select>
+      <input type="file" id="speed-file" aria-label="ไฟล์ทดสอบจากเครื่อง" hidden>
+    </div>
+    <p class="note" id="speed-budget"></p>
+    <table aria-label="เปรียบเทียบความเร็วอัปโหลด">
+      <thead><tr><th>แบบ</th><th>เธรด</th><th>การเชื่อมต่อ</th><th>MB/s</th><th>วินาที</th></tr></thead>
+      <tbody id="speed-rows"></tbody>
+    </table>
+    <progress hidden id="speed-progress" value="0" max="4" aria-label="ความคืบหน้าทั้ง 4 รอบ"></progress>
+    <p id="speed-status" role="status"></p>
+    <p class="note">ทดสอบทีละรอบด้วยไฟล์เดียวกัน ใช้ค่าทดสอบแยกจากงานปกติ ไม่โพสต์ลงแชนแนล เปิดหน้านี้ไว้จนทดสอบเสร็จ</p>
+    <div class="actions">
+      <button id="speed-apply" hidden>นำค่าที่เร็วที่สุดไปตั้งค่า</button>
+      <button id="speed-cancel" hidden>ยกเลิกการทดสอบ</button>
+      <button class="primary" id="speed-start">เริ่มทดสอบ 4 แบบ</button>
+    </div>
+  </dialog>
+
   <dialog id="benchmark-dialog" aria-labelledby="bench-title">
     <div class="row">
       <h2 id="bench-title">ทดสอบความเร็วดาวน์โหลด</h2>

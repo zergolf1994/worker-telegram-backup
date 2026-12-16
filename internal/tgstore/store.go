@@ -27,46 +27,62 @@ func (s *Store) Put(ctx context.Context, channel, key, name string, size int64, 
 }
 
 func putDocument(ctx context.Context, api *tg.Client, ch *tg.Channel, key, name string, size int64, data io.Reader, up *uploader.Uploader) (backup.Receipt, error) {
+	publish, err := stageDocument(ctx, api, ch, key, name, size, data, up)
+	if err != nil {
+		return backup.Receipt{}, err
+	}
+	return publish(ctx)
+}
+
+type uploadThreadsKey struct{}
+
+func stageDocument(ctx context.Context, api *tg.Client, ch *tg.Channel, key, name string, size int64, data io.Reader, up *uploader.Uploader) (backup.PublishPart, error) {
 	target, _ := ctx.Value(uploadKey{}).(*dcUpload)
 	if target != nil {
 		up = uploader.NewUploader(target.rpc)
 	}
-	file, err := up.WithThreads(3).Upload(ctx, uploader.NewUpload(name, data, size))
+	threads, _ := ctx.Value(uploadThreadsKey{}).(int)
+	if threads == 0 {
+		threads = 3
+	}
+	file, err := up.WithThreads(threads).Upload(ctx, uploader.NewUpload(name, data, size))
 	if err != nil {
-		return backup.Receipt{}, target.failure("อัปโหลดข้อมูล", err)
+		return nil, target.failure("อัปโหลดข้อมูล", err)
 	}
-	media, err := target.prepare(ctx, ch, &tg.InputMediaUploadedDocument{
-		File: file, ForceFile: true, MimeType: "application/octet-stream",
-		Attributes: []tg.DocumentAttributeClass{&tg.DocumentAttributeFilename{FileName: name}},
-	})
-	if err != nil {
-		return backup.Receipt{}, err
-	}
-	var buf [8]byte
-	if _, err = rand.Read(buf[:]); err != nil {
-		return backup.Receipt{}, err
-	}
-	randomID := int64(binary.LittleEndian.Uint64(buf[:]))
-	res, err := api.MessagesSendMedia(ctx, &tg.MessagesSendMediaRequest{
-		Peer: ch.AsInputPeer(), Silent: true, Message: prefix + key, RandomID: randomID, Media: media,
-	})
-	if err != nil {
-		return backup.Receipt{}, target.failure("โพสต์เอกสารลงแชนแนล", err)
-	}
-	id, err := sentID(res, randomID, ch.ID, key)
-	if err != nil {
-		return backup.Receipt{}, target.failure("ยืนยันข้อความในแชนแนล", err)
-	}
-	// Never substitute the requested DC or the intermediate upload result.
-	dc := sentDC(res, id, ch.ID, key)
-	if dc == 0 && !strings.HasSuffix(key, ".json") {
-		check, cancel := context.WithTimeout(ctx, 8*time.Second)
-		defer cancel()
-		if ids, err := lookupDC(check, api, ch, []backup.DocumentRef{{ID: id, Key: key}}); err == nil {
-			dc = ids[0]
+	return func(ctx context.Context) (backup.Receipt, error) {
+		media, err := target.prepare(ctx, ch, &tg.InputMediaUploadedDocument{
+			File: file, ForceFile: true, MimeType: "application/octet-stream",
+			Attributes: []tg.DocumentAttributeClass{&tg.DocumentAttributeFilename{FileName: name}},
+		})
+		if err != nil {
+			return backup.Receipt{}, err
 		}
-	}
-	return backup.Receipt{MessageID: id, DCID: dc}, nil
+		var buf [8]byte
+		if _, err = rand.Read(buf[:]); err != nil {
+			return backup.Receipt{}, err
+		}
+		randomID := int64(binary.LittleEndian.Uint64(buf[:]))
+		res, err := api.MessagesSendMedia(ctx, &tg.MessagesSendMediaRequest{
+			Peer: ch.AsInputPeer(), Silent: true, Message: prefix + key, RandomID: randomID, Media: media,
+		})
+		if err != nil {
+			return backup.Receipt{}, target.failure("โพสต์เอกสารลงแชนแนล", err)
+		}
+		id, err := sentID(res, randomID, ch.ID, key)
+		if err != nil {
+			return backup.Receipt{}, target.failure("ยืนยันข้อความในแชนแนล", err)
+		}
+		// Never substitute the requested DC or the intermediate upload result.
+		dc := sentDC(res, id, ch.ID, key)
+		if dc == 0 && !strings.HasSuffix(key, ".json") {
+			check, cancel := context.WithTimeout(ctx, 8*time.Second)
+			defer cancel()
+			if ids, err := lookupDC(check, api, ch, []backup.DocumentRef{{ID: id, Key: key}}); err == nil {
+				dc = ids[0]
+			}
+		}
+		return backup.Receipt{MessageID: id, DCID: dc}, nil
+	}, nil
 }
 
 // Several independent events may be bundled in a single response.

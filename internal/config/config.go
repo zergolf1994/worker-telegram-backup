@@ -13,6 +13,7 @@ import (
 )
 
 type Config struct {
+	UploadSettings
 	Mode, Address, DataDir string
 	PartSize               int64
 	UploadDC               int
@@ -67,6 +68,7 @@ func Bootstrap() (Config, error) {
 	}
 	c.Address = fmt.Sprintf("%s:%d", host, port)
 	c.PartSize = 500000000
+	c.UploadSettings = DefaultUploadSettings()
 	c.DownloadThreads = 3
 	c.DownloadParallelParts = 1
 	c.DownloadMaxThreads = 9
@@ -80,6 +82,9 @@ func (c Config) PublicDashboard() bool { return strings.HasPrefix(c.Address, "0.
 func (c Config) Ready() bool { return c.Mode == "local" || c.APIID != 0 && c.APIHash != "" }
 
 func (c Config) Validate() error {
+	if err := c.UploadSettings.Effective().ValidateUpload(); err != nil {
+		return err
+	}
 	if c.UploadDC < 0 || c.UploadDC > 5 || (c.UploadMediaOnly && c.UploadDC != 4) {
 		return errors.New("เลือก Auto, DC1–DC5 หรือ Media-only DC4")
 	}

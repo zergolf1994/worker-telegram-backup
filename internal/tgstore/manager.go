@@ -15,6 +15,7 @@ import (
 	"github.com/gotd/td/telegram/downloader"
 	"github.com/gotd/td/tg"
 	"github.com/gotd/td/tgerr"
+	"golang.org/x/sync/semaphore"
 
 	"worker-telegram-backup/internal/accounts"
 	"worker-telegram-backup/internal/backup"
@@ -22,16 +23,17 @@ import (
 )
 
 type Manager struct {
-	ctx      context.Context
-	cancel   context.CancelFunc
-	wg       sync.WaitGroup
-	cfg      config.Config
-	db       *accounts.DB
-	mu       sync.Mutex
-	users    map[int64]*connection
-	selected accounts.Routing
-	login    *challenge
-	pending  []accounts.Account
+	uploadSlots *semaphore.Weighted
+	ctx         context.Context
+	cancel      context.CancelFunc
+	wg          sync.WaitGroup
+	cfg         config.Config
+	db          *accounts.DB
+	mu          sync.Mutex
+	users       map[int64]*connection
+	selected    accounts.Routing
+	login       *challenge
+	pending     []accounts.Account
 }
 type connection struct {
 	account              accounts.Account
@@ -94,7 +96,8 @@ var (
 
 func NewManager(parent context.Context, cfg config.Config, db *accounts.DB) *Manager {
 	ctx, cancel := context.WithCancel(parent)
-	return &Manager{ctx: ctx, cancel: cancel, cfg: cfg, db: db, users: make(map[int64]*connection)}
+	cfg.UploadSettings = cfg.UploadSettings.Effective()
+	return &Manager{uploadSlots: semaphore.NewWeighted(int64(cfg.UploadMaxThreads)), ctx: ctx, cancel: cancel, cfg: cfg, db: db, users: make(map[int64]*connection)}
 }
 func (m *Manager) Close() { m.cancel(); m.wg.Wait() }
 
@@ -279,7 +282,7 @@ func (m *Manager) connect(a accounts.Account) {
 				return err
 			}
 		})
-		cli := telegram.NewClient(m.cfg.APIID, m.cfg.APIHash, telegram.Options{SessionStorage: m.db.Session(a.ID), NoUpdates: true, Middlewares: []telegram.Middleware{watch}})
+		cli := telegram.NewClient(m.cfg.APIID, m.cfg.APIHash, telegram.Options{UploadPoolSize: int64(min(m.cfg.UploadConnections, m.cfg.UploadMaxThreads)), SessionStorage: m.db.Session(a.ID), NoUpdates: true, Middlewares: []telegram.Middleware{watch}})
 		err := cli.Run(ctx, func(ctx context.Context) error {
 			init, done := context.WithTimeout(ctx, 90*time.Second)
 			defer done()
@@ -317,7 +320,7 @@ func (m *Manager) connect(a accounts.Account) {
 			}
 			done()
 			limit := m.cfg.DownloadMaxThreads
-			store := &Store{client: cli, watch: watch, threads: m.cfg.DownloadThreads, limit: limit, restores: downloader.NewScheduler(downloader.SchedulerOptions{Start: limit, Max: limit})}
+			store := &Store{uploadConnections: int64(min(m.cfg.UploadConnections, m.cfg.UploadMaxThreads)), client: cli, watch: watch, threads: m.cfg.DownloadThreads, limit: limit, restores: downloader.NewScheduler(downloader.SchedulerOptions{Start: limit, Max: limit})}
 			dc := store.CurrentDC()
 			m.mu.Lock()
 			u.store = store

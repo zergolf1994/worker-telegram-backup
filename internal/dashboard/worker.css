@@ -1,4 +1,27 @@
 #worker-loading { padding:72px 20px; color:var(--sub); text-align:center }
+#up-plan { color:var(--accent); margin-top:12px }
+#speed-dialog { width:min(640px,94%); font-variant-numeric:tabular-nums }
+.speed-source { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-top:20px }
+.speed-source select,.speed-source input { min-width:0; font:inherit; color:var(--ink); background:var(--base); border:1px solid var(--stroke); border-radius:8px; padding:9px }
+.speed-source select { flex:1 }
+.speed-source input { width:100% }
+#speed-dialog table { width:100%; margin-top:18px; border-collapse:collapse; background:var(--base); font-size:15px }
+#speed-dialog th,#speed-dialog td { border-bottom:1px solid var(--line); text-align:right; padding:11px 12px; white-space:nowrap }
+#speed-dialog th { font-weight:500; color:var(--sub); font-size:14px }
+#speed-dialog :is(td,th):first-child { text-align:left }
+#speed-dialog .testing { background:#142f40; color:var(--accent) }
+#speed-dialog .best { background:#103d42; box-shadow:inset 3px 0 var(--accent); font-weight:600; color:var(--accent) }
+#speed-dialog .actions { justify-content:flex-end; flex-wrap:wrap; margin-top:18px; gap:10px }
+#speed-dialog .success { color:var(--accent) }
+#speed-dialog progress { accent-color:var(--accent) }
+#speed-status { font-size:15px }
+@media(max-width:700px) {
+  .title-actions { flex-wrap:wrap }
+  #speed-dialog { padding:16px }
+  #speed-dialog h2 { font-size:18px }
+  #speed-dialog th,#speed-dialog td { font-size:13px; padding:10px 5px }
+  .speed-source { font-size:14px }
+}
 .worker-actions,.add-actions { display:flex; align-items:center; gap:12px }
 #worker-open { font-size:14px; padding:6px 12px; min-height:36px }
 #worker-setup { width:min(764px,92%); padding:30px 0 54px }

@@ -16,12 +16,13 @@ import (
 )
 
 type Store struct {
-	client   *telegram.Client
-	watch    telegram.Middleware
-	channels map[string]*tg.Channel
-	threads  int
-	limit    int
-	restores *downloader.Scheduler
+	uploadConnections int64
+	client            *telegram.Client
+	watch             telegram.Middleware
+	channels          map[string]*tg.Channel
+	threads           int
+	limit             int
+	restores          *downloader.Scheduler
 }
 
 type terminalAuth struct{ auth.UserAuthenticator }

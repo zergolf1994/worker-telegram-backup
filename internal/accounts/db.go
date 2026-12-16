@@ -88,13 +88,13 @@ func (db *DB) init() error {
 			return err
 		}
 	}
-	for _, column := range []string{"upload_dc", "upload_media_only"} {
+	for column, initial := range map[string]string{"upload_dc": "0", "upload_media_only": "0", "upload_threads": "3", "upload_connections": "3", "upload_parallel_parts": "1", "upload_max_threads": "24"} {
 		var present bool
 		if err = db.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_table_info('worker_config') WHERE name=?)", column).Scan(&present); err != nil {
 			return err
 		}
 		if !present {
-			if _, err = db.Exec("ALTER TABLE worker_config ADD COLUMN " + column + " INTEGER NOT NULL DEFAULT 0"); err != nil {
+			if _, err = db.Exec("ALTER TABLE worker_config ADD COLUMN " + column + " INTEGER NOT NULL DEFAULT " + initial); err != nil {
 				return err
 			}
 		}
