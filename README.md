@@ -57,9 +57,18 @@ API สำหรับงานเบื้องหลังใช้ `POST /ap
 
 ### อัปโหลดวิดีโอจาก MissAV
 
-1. ติดตั้ง FFmpeg บนเครื่องที่รัน Worker แล้วตรวจว่าเรียก `ffmpeg -version` ได้จาก PATH ของโปรแกรมหรือบริการ
+1. ใช้ Worker ตั้งแต่ v0.0.5 และติดตั้ง FFmpeg บนเครื่องที่รัน Worker ตัวติดตั้ง Linux จะตรวจหาและลองติดตั้งแพ็กเกจ `ffmpeg` ผ่าน apt-get, dnf หรือ yum เมื่อดาวน์โหลดไบนารี ใช้ `--skip-ffmpeg` เพื่อข้ามขั้นตอนนี้ได้
 2. เปิด **ตั้งค่า Worker → การอัปโหลด → URL Scraping** ใส่ URL ของบริการที่เชื่อถือได้ เช่น `https://example.org/scraper` แล้วบันทึกลง SQLite ถ้าใส่เฉพาะโดเมน Worker จะเติม `/scraper` ให้ เว้นว่างเพื่อปิดการใช้ MissAV โดยยังอัปโหลดไฟล์จากลิงก์โดยตรงได้
 3. วางลิงก์หน้าวิดีโอจาก `missav.ai` หรือ `missav.ws` ในช่องเดิมแล้วกด **อัปโหลดจาก URL** ติดตามการอ่านลิงก์ จำนวนชิ้น HLS ที่โหลด การรวม MP4 และการอัปโหลดในคิวเดิมได้
+
+ถ้าใช้งาน Worker อยู่แล้วบน Debian หรือ Ubuntu ให้ติดตั้ง FFmpeg บนเครื่อง Worker โดยตรง แล้วตรวจว่า Worker มองเห็นโปรแกรมหรือยัง เปลี่ยนพอร์ต 8896 ตามการตั้งค่าของคุณ
+
+```bash
+sudo apt-get update && sudo apt-get install -y ffmpeg
+curl -fsS http://127.0.0.1:8896/api/config | grep -o '"hasFFmpeg":[a-z]*'
+```
+
+หากขึ้น `"hasFFmpeg":true` ให้รีเฟรชหน้าเว็บและส่งลิงก์อีกครั้งได้เลย หากยังขึ้น `false` ให้ตรวจว่า FFmpeg อยู่ใน PATH ของบริการ และบัญชี `worker-telegram-backup` เรียกใช้ได้ด้วย `sudo -u worker-telegram-backup /usr/bin/ffmpeg -version` ลิงก์ไฟล์โดยตรงใช้งานได้แม้ไม่มี FFmpeg
 
 เมื่อถึงคิว Worker จะส่ง `POST` พร้อม JSON `{"url":"https://missav.ai/en/example"}` ให้ scraper โดยตัด query และ fragment ออก ตัวอย่างผลตอบกลับคือ `{"success":true,"data":{"accessible":true,"m3u8Url":"https://cdn.example.org/master.m3u8","code":"example-001","title":"Example"}}` ชื่อไฟล์จะเป็น `EXAMPLE-001.mp4` ถ้าไม่มีรหัสจะใช้ชื่อวิดีโอหรือชื่อท้ายลิงก์แทน
 

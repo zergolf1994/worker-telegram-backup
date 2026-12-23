@@ -18,6 +18,7 @@ access=''
 mode=''
 version=''
 uninstall=false
+skip_ffmpeg=false
 work=''
 rollback=false
 was_active=false
@@ -28,15 +29,17 @@ fail() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 usage() {
     cat <<'HELP'
 worker-telegram-backup installer for Linux with systemd
-  sudo bash install.sh [--public|--private] [--port 8896] [--mode telegram|local] [--version v0.0.2]
+  sudo bash install.sh [--public|--private] [--port 8896] [--mode telegram|local] [--version v0.0.5] [--skip-ffmpeg]
   sudo bash install.sh --uninstall
 
 By default, download the latest GitHub Release. Re-run to update.
+If missing, try to install FFmpeg for MissAV via apt-get, dnf or yum.
   --public       Listen on all IPv4 interfaces without a password (testing only)
   --private      Listen on 127.0.0.1 only (default on fresh installations)
   --port PORT    Dashboard TCP port (default 8896)
   --mode MODE    telegram (default) or local (disk-only trial)
   --version TAG  Use the specified release tag instead of latest
+  --skip-ffmpeg  Do not install the optional FFmpeg package
   --uninstall    Remove service and binary, keep .env and data
   -h, --help     Show this help
 HELP
@@ -55,6 +58,7 @@ parse_args() {
         case "$1" in
             -h|--help) usage; exit 0 ;;
             --uninstall) uninstall=true; shift ;;
+            --skip-ffmpeg) skip_ffmpeg=true; shift ;;
             --public|--private)
                 [[ -z $access ]] || fail 'Choose --public or --private, not both.'
                 access=$1
@@ -72,7 +76,7 @@ parse_args() {
             *) fail "Unknown option $1. See --help." ;;
         esac
     done
-    if $uninstall && [[ -n $version$port$mode$access ]]; then
+    if $uninstall && { $skip_ffmpeg || [[ -n $version$port$mode$access ]]; }; then
         fail '--uninstall cannot be combined with install options.'
     fi
 }
@@ -214,6 +218,31 @@ download() {
         fail "The downloaded file is not a matching Linux binary ($asset)."
 }
 
+# FFmpeg is only needed for MissAV. Keep normal backups available if the
+# distribution has no FFmpeg package or its package repository is offline.
+ensure_ffmpeg() {
+    if $skip_ffmpeg || command -v ffmpeg >/dev/null; then return 0; fi
+    echo 'MissAV requires FFmpeg. Checking the system package manager...'
+    # Do not pass the installer's restrictive umask or piped input to packages.
+    if (
+        umask 022
+        if command -v apt-get >/dev/null; then
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update && apt-get install -y --no-install-recommends --no-remove ffmpeg
+        elif command -v dnf >/dev/null; then
+            dnf install -y ffmpeg
+        elif command -v yum >/dev/null; then
+            yum install -y ffmpeg
+        else
+            exit 1
+        fi
+    ) </dev/null && command -v ffmpeg >/dev/null; then
+        echo 'FFmpeg installed for MissAV.'
+    else
+        echo 'WARNING: MissAV unavailable. Install ffmpeg in /usr/bin or /usr/local/bin. Other backups can still run.' >&2
+    fi
+}
+
 prepare_service() {
     if ! id -u "$APP" >/dev/null 2>&1; then
         useradd --system --user-group --no-create-home --home-dir "$APP_DIR/data" \
@@ -233,6 +262,7 @@ Type=simple
 User=$APP
 Group=$APP
 WorkingDirectory=$APP_DIR
+Environment="PATH=$PATH"
 ExecStart=$BIN serve
 Restart=on-failure
 RestartSec=5
@@ -345,6 +375,7 @@ main() {
         cp -- "$BIN" "$work/binary"
     else
         download
+        ensure_ffmpeg
     fi
     prepare_service
     activate
