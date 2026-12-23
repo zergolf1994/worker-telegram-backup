@@ -70,7 +70,8 @@ func (db *DB) init() error {
  CREATE TABLE IF NOT EXISTS worker_config(singleton INTEGER PRIMARY KEY CHECK(singleton=1),
  version INTEGER NOT NULL, part_bytes INTEGER NOT NULL, threads INTEGER NOT NULL,
  parallel_parts INTEGER NOT NULL, max_threads INTEGER NOT NULL, credentials BLOB NOT NULL,
- upload_dc INTEGER NOT NULL DEFAULT 0, upload_media_only INTEGER NOT NULL DEFAULT 0);
+ upload_dc INTEGER NOT NULL DEFAULT 0, upload_media_only INTEGER NOT NULL DEFAULT 0,
+ url_scraping TEXT NOT NULL DEFAULT '');
  CREATE TABLE IF NOT EXISTS storage(singleton INTEGER PRIMARY KEY CHECK(singleton=1),
  channel_id INTEGER NOT NULL, main_account INTEGER NOT NULL, revision INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS account_roles(account_id INTEGER PRIMARY KEY, upload INTEGER NOT NULL,
@@ -97,6 +98,15 @@ func (db *DB) init() error {
 			if _, err = db.Exec("ALTER TABLE worker_config ADD COLUMN " + column + " INTEGER NOT NULL DEFAULT " + initial); err != nil {
 				return err
 			}
+		}
+	}
+	var scraperColumn bool
+	if err = db.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_table_info('worker_config') WHERE name='url_scraping')").Scan(&scraperColumn); err != nil {
+		return err
+	}
+	if !scraperColumn {
+		if _, err = db.Exec("ALTER TABLE worker_config ADD COLUMN url_scraping TEXT NOT NULL DEFAULT ''"); err != nil {
+			return err
 		}
 	}
 	var check []byte

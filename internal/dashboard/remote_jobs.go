@@ -17,10 +17,12 @@ import (
 const maxRemoteJobs = 20
 
 type remoteStatus struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	Channel  string `json:"channel"`
-	PartSize int64  `json:"partSize"`
+	Segments     int    `json:"segments,omitempty"`
+	SegmentCount int    `json:"segmentCount,omitempty"`
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Channel      string `json:"channel"`
+	PartSize     int64  `json:"partSize"`
 	backup.UploadTarget
 	StorageDCs []int      `json:"storageDCs,omitempty"`
 	UnknownDCs int        `json:"unknownDCs,omitempty"`
@@ -110,6 +112,7 @@ func (d *Server) runRemoteJobs() {
 			}
 			job.status.Stage, job.status.Name = e.Stage, e.Name
 			job.status.Done, job.status.Total = e.Done, e.Total
+			job.status.Segments, job.status.SegmentCount = e.Segments, e.SegmentCount
 			return nil
 		}}
 		var fileID, problem string

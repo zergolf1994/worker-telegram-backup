@@ -68,6 +68,13 @@
         </div>
         <div class="setup-section">
           <h2>การอัปโหลด</h2>
+          <div class="scraper-setting">
+            <label for="setting-scraper">URL Scraping <span>· สำหรับ MissAV</span>
+              <input id="setting-scraper" type="text" maxlength="2048" inputmode="url" spellcheck="false" autocomplete="off" autocapitalize="none" placeholder="http://127.0.0.1:8081/scraper" aria-describedby="scraper-address-note scraper-note">
+            </label>
+            <p class="note" id="scraper-address-note">ใช้ localhost ถ้า scraper รันบนเครื่องเดียวกับ Worker ถ้าอยู่คนละเครื่องให้ใส่ IP กับพอร์ต เช่น 192.168.1.20:8081</p>
+            <p class="note" id="scraper-note"></p>
+          </div>
           <div id="worker-upload-route" hidden>
             <label for="setting-upload-dc">DC อัปโหลด
               <select id="setting-upload-dc" aria-describedby="setting-dc-note">
@@ -167,10 +174,10 @@
     <form id="remote-form" autocomplete="off">
       <label class="remote-source" for="remote-url">
         <svg class="icon"><use href="#i-link"/></svg>
-        <input id="remote-url" name="url" type="url" inputmode="url" required maxlength="8192" spellcheck="false" autocomplete="off" autocapitalize="none" aria-label="ลิงก์ดาวน์โหลดไฟล์โดยตรง" aria-describedby="remote-note" placeholder="วางลิงก์ดาวน์โหลดไฟล์โดยตรง (HTTP หรือ HTTPS)">
+        <input id="remote-url" name="url" type="url" inputmode="url" required maxlength="8192" spellcheck="false" autocomplete="off" autocapitalize="none" aria-label="ลิงก์ไฟล์หรือหน้าวิดีโอ MissAV" aria-describedby="remote-note" placeholder="วางลิงก์ไฟล์โดยตรง หรือหน้าวิดีโอ MissAV">
       </label>
       <button id="remote-submit" type="submit" disabled><svg class="icon"><use href="#i-download"/></svg>อัปโหลดจาก URL</button>
-      <p id="remote-note" class="note">ใช้หมวดและขนาดต่อส่วนที่เลือกไว้ด้านบน · เมื่อเข้าคิวแล้วปิดหน้าเว็บได้ แต่ต้องเปิด Worker ไว้</p>
+      <p id="remote-note" class="note">รองรับไฟล์ HTTP/HTTPS และวิดีโอจาก missav.ai หรือ missav.ws · ใช้หมวดและขนาดต่อส่วนด้านบน · ปิดหน้าเว็บได้เมื่อเข้าคิวแล้ว แต่ต้องเปิด Worker ไว้</p>
     </form>
     <p id="remote-offline" class="error" role="status" hidden>ยังเชื่อมต่อ Worker ไม่ได้ กำลังลองตรวจสถานะงานอีกครั้ง…</p>
     <section id="remote-jobs" aria-labelledby="remote-heading" hidden>

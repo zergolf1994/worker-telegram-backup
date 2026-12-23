@@ -49,6 +49,10 @@
     screen(1);
     form.reset();
     error.hidden = true;
+    byId("setting-scraper").value = config.urlScraping || "";
+    byId("scraper-note").textContent = config.hasFFmpeg
+      ? "รองรับ HTTP และ HTTPS · Worker เติม /scraper ให้อัตโนมัติ และใช้ FFmpeg รวมวิดีโอเป็น MP4 เว้นว่างเพื่อปิด"
+      : "ยังไม่พบ FFmpeg ใน PATH ของ Worker ติดตั้งก่อนใช้ MissAV ลิงก์ไฟล์โดยตรงยังใช้ได้";
     byId("worker-upload-route").hidden = config.mode !== "telegram";
     dc.value = config.uploadMediaOnly ? "media4" : String(config.uploadDC || 0);
     showRouteNote();
@@ -56,7 +60,7 @@
     back.hidden = !config.ready;
     title.textContent = "ตั้งค่า Worker";
     lead.textContent = first ? "ใส่ข้อมูลแอป Telegram แล้วบันทึกก่อนเข้าสู่ระบบ" :
-      "ค่าใหม่จะมีผลกับงานถัดไป เปลี่ยนเฉพาะ DC อัปโหลดได้โดยไม่ต้องเชื่อมต่อบัญชีใหม่";
+      "ค่าใหม่จะมีผลกับงานถัดไป เปลี่ยน DC อัปโหลดหรือ URL Scraping ได้โดยไม่ต้องเชื่อมต่อบัญชีใหม่";
     save.textContent = first ? "บันทึกและดำเนินการต่อ" : "บันทึกการตั้งค่า";
     id.required = hash.required = !config.hasApp && config.mode === "telegram";
     byId("app-saved").hidden = !config.hasApp;
@@ -139,7 +143,7 @@
     if (save.disabled) return;
     error.hidden = true;
     const body = { version: config.version, apiId: Number(id.value), apiHash: hash.value.trim(),
-      phone: phone.value.trim(), clearPhone: clear.checked };
+      urlScraping: byId("setting-scraper").value.trim(), phone: phone.value.trim(), clearPhone: clear.checked };
     for (const [key, element] of Object.entries(fields)) body[key] = byId(element).valueAsNumber;
     if (config.mode === "telegram") {
       for (const [key, element] of Object.entries(uploadFields)) body[key] = byId(element).valueAsNumber;

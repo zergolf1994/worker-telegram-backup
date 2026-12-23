@@ -49,15 +49,12 @@ func publicAddress(host string) bool {
 	return true
 }
 
-func validateRemoteURL(u *url.URL) error {
+func validateHTTPURL(u *url.URL) error {
 	if u == nil || u.User != nil || u.Opaque != "" || (u.Scheme != "http" && u.Scheme != "https") {
 		return errBlockedAddress
 	}
 	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
-	if host == "" || host == "localhost" || strings.HasSuffix(host, ".localhost") || strings.HasSuffix(host, ".local") || strings.Contains(host, "%") {
-		return errBlockedAddress
-	}
-	if _, err := netip.ParseAddr(host); err == nil && !publicAddress(host) {
+	if host == "" || strings.Contains(host, "%") || strings.HasSuffix(u.Host, ":") {
 		return errBlockedAddress
 	}
 	if p := u.Port(); p != "" {
@@ -65,6 +62,20 @@ func validateRemoteURL(u *url.URL) error {
 		if err != nil || n == 0 {
 			return errBlockedAddress
 		}
+	}
+	return nil
+}
+
+func validateRemoteURL(u *url.URL) error {
+	if err := validateHTTPURL(u); err != nil {
+		return err
+	}
+	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") || strings.HasSuffix(host, ".local") {
+		return errBlockedAddress
+	}
+	if _, err := netip.ParseAddr(host); err == nil && !publicAddress(host) {
+		return errBlockedAddress
 	}
 	return nil
 }

@@ -40,6 +40,8 @@
 .setup-heading a { color:var(--accent); font-size:14px; text-decoration:none }
 .setup-heading a:hover { text-decoration:underline }
 .setup-section h2 { font-size:17px; font-weight:600 }
+.scraper-setting { margin-top:13px }
+.scraper-setting .note { margin-top:6px }
 .setup-section label { font-size:14px; color:var(--sub); min-width:0 }
 .key-fields,.phone-fields,.transfer-fields { display:grid; gap:16px; margin-top:13px }
 .key-fields,.phone-fields { grid-template-columns:2fr 3fr }

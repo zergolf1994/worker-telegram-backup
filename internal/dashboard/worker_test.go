@@ -155,6 +155,28 @@ func TestSetupGateAndLiveSettings(t *testing.T) {
 	if post(payload(5, 55, `,"uploadDC":0,"uploadMediaOnly":false`), "") != 200 || h.uploadTarget.DC != 0 || h.uploadTarget.MediaOnly {
 		t.Fatal("switch to auto")
 	}
+	for _, bad := range []string{"http://169.254.169.254/scraper", "file:///a", "https://user:secret@example.org", "https://example.org/?token=x"} {
+		if post(payload(6, 55, fmt.Sprintf(`,"urlScraping":%q`, bad)), "") != 400 {
+			t.Fatal("allowed invalid scraper")
+		}
+	}
+	if post(payload(6, 55, `,"urlScraping":" http://scrape.example:8081/ "`), "") != 200 || post(payload(7, 55, ""), "") != 200 {
+		t.Fatal("scraper settings")
+	}
+	c, err = db.WorkerConfig(cfg)
+	if err != nil || c.URLScraping != "http://scrape.example:8081/scraper" || !strings.Contains(request(h, "GET", "/api/config", nil).Body.String(), c.URLScraping) {
+		t.Fatal("scraper did not persist", err)
+	}
+	if post(payload(8, 55, `,"urlScraping":"http://127.0.0.1:8081/scraper"`), "") != 200 {
+		t.Fatal("local scraper settings refused")
+	}
+	c, err = db.WorkerConfig(cfg)
+	if err != nil || c.URLScraping != "http://127.0.0.1:8081/scraper" || h.scraperURL != c.URLScraping {
+		t.Fatal("local scraper setting not applied", err)
+	}
+	if post(payload(9, 55, `,"urlScraping":""`), "") != 200 || h.scraperURL != "" {
+		t.Fatal("disable scraper")
+	}
 	if h.accounts != manager {
 		t.Fatal("switched account manager")
 	}

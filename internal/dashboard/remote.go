@@ -25,12 +25,14 @@ type remoteRequest struct {
 }
 
 type remoteEvent struct {
-	Stage string       `json:"stage"`
-	Name  string       `json:"name,omitempty"`
-	Done  int64        `json:"done"`
-	Total int64        `json:"total"`
-	File  *backup.File `json:"file,omitempty"`
-	Error string       `json:"error,omitempty"`
+	Segments     int          `json:"segments,omitempty"`
+	SegmentCount int          `json:"segmentCount,omitempty"`
+	Stage        string       `json:"stage"`
+	Name         string       `json:"name,omitempty"`
+	Done         int64        `json:"done"`
+	Total        int64        `json:"total"`
+	File         *backup.File `json:"file,omitempty"`
+	Error        string       `json:"error,omitempty"`
 }
 
 type remoteProgress struct {
@@ -88,8 +90,18 @@ func (d *Server) remoteUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	req, err := http.NewRequest(http.MethodGet, strings.TrimSpace(input.URL), nil)
 	if err != nil || validateRemoteURL(req.URL) != nil {
-		fail(400, "ใช้ลิงก์ HTTP หรือ HTTPS สาธารณะสำหรับดาวน์โหลดไฟล์โดยตรง")
+		fail(400, "ใช้ลิงก์ HTTP หรือ HTTPS สาธารณะสำหรับไฟล์โดยตรงหรือหน้าวิดีโอ MissAV")
 		return
+	}
+	if isMissAV(req.URL) {
+		if d.scraperURL == "" {
+			fail(400, "ตั้งค่า URL Scraping ในการตั้งค่า Worker ก่อนใช้ MissAV")
+			return
+		}
+		if !ffmpegAvailable() {
+			fail(503, missingFFmpeg)
+			return
+		}
 	}
 	if d.accounts != nil && !d.accounts.Snapshot().CanWrite {
 		fail(503, tgstore.ErrNoWorker.Error())
@@ -140,6 +152,9 @@ func (d *Server) remoteUpload(w http.ResponseWriter, r *http.Request) {
 func (d *Server) transferRemote(req *http.Request, channel string, partSize int64, target backup.UploadTarget, progress *remoteProgress) (backup.File, int, string) {
 	fail := func(code int, message string) (backup.File, int, string) {
 		return backup.File{}, code, message
+	}
+	if isMissAV(req.URL) {
+		return d.transferMissAV(req, channel, partSize, target, progress)
 	}
 	req.Header.Set("Accept-Encoding", "identity")
 	resp, err := d.remote.Do(req)
@@ -204,6 +219,13 @@ func (d *Server) transferRemote(req *http.Request, channel string, partSize int6
 			return fail(500, "อ่านไฟล์ชั่วคราวไม่ได้")
 		}
 		src = tmp
+	}
+	return d.uploadRemoteSource(req, channel, partSize, target, progress, name, size, src)
+}
+
+func (d *Server) uploadRemoteSource(req *http.Request, channel string, partSize int64, target backup.UploadTarget, progress *remoteProgress, name string, size int64, src io.Reader) (backup.File, int, string) {
+	fail := func(code int, message string) (backup.File, int, string) {
+		return backup.File{}, code, message
 	}
 	if req.Context().Err() != nil {
 		return fail(502, "การโอนถูกยกเลิก")

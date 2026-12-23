@@ -36,6 +36,7 @@ type ticket struct {
 type Server struct {
 	http.Handler
 	remote        *http.Client
+	scraperURL    string
 	jobs          remoteQueue
 	uploads       uploadResults
 	uploadGate    sync.RWMutex

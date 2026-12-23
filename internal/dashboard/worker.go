@@ -50,15 +50,16 @@ func (d *Server) applyConfig(c config.Config, persist bool) error {
 	if c.Mode == "telegram" {
 		target = backup.UploadTarget{DC: c.UploadDC, MediaOnly: c.UploadMediaOnly}
 	}
-	// Changing only the upload route does not require reconnecting accounts.
+	// Changing only the upload route or scraper does not require reconnecting accounts.
 	previous := ctl.cfg
+	previous.URLScraping = c.URLScraping
 	previous.UploadDC, previous.UploadMediaOnly = c.UploadDC, c.UploadMediaOnly
 	if persist && d.service != nil && previous == c {
 		if err := ctl.db.SaveWorker(c); err != nil {
 			return err
 		}
 		c.Version++
-		ctl.cfg, d.uploadTarget = c, target
+		ctl.cfg, d.uploadTarget, d.scraperURL = c, target, c.URLScraping
 		return nil
 	}
 	var manager *tgstore.Manager
@@ -86,7 +87,7 @@ func (d *Server) applyConfig(c config.Config, persist bool) error {
 	}
 	d.accounts = manager
 	d.service = service
-	d.uploadTarget = target
+	d.uploadTarget, d.scraperURL = target, c.URLScraping
 	d.partSize = c.PartSize
 	d.parallelParts = c.DownloadParallelParts
 	ctl.cfg = c
@@ -101,6 +102,7 @@ func (d *Server) applyConfig(c config.Config, persist bool) error {
 func publicConfig(c config.Config) map[string]any {
 	c.UploadSettings = c.UploadSettings.Effective()
 	return map[string]any{
+		"urlScraping": c.URLScraping, "hasFFmpeg": ffmpegAvailable(),
 		"mode": c.Mode, "version": c.Version, "ready": c.Ready(), "hasApp": c.APIID > 0 && c.APIHash != "", "hasPhone": c.Phone != "",
 		"uploadThreads": c.UploadThreads, "uploadConnections": c.UploadConnections, "uploadParallelParts": c.UploadParallelParts, "uploadMaxThreads": c.UploadMaxThreads,
 		"uploadDC": c.UploadDC, "uploadMediaOnly": c.UploadMediaOnly,
@@ -123,6 +125,7 @@ func (d *Server) writeConfig(w http.ResponseWriter, r *http.Request) {
 		Version                                                                 int64
 		PartSizeMB                                                              int64
 		UploadDC                                                                *int
+		URLScraping                                                             *string
 		UploadMediaOnly                                                         *bool
 		UploadThreads, UploadConnections, UploadParallelParts, UploadMaxThreads *int
 		DownloadThreads, ParallelParts, MaxThreads                              int
@@ -195,6 +198,14 @@ func (d *Server) writeConfig(w http.ResponseWriter, r *http.Request) {
 	c.DownloadThreads = p.DownloadThreads
 	c.DownloadParallelParts = p.ParallelParts
 	c.DownloadMaxThreads = p.MaxThreads
+	if p.URLScraping != nil {
+		endpoint, err := normalizedScraper(*p.URLScraping)
+		if err != nil {
+			fail(400, err.Error())
+			return
+		}
+		c.URLScraping = endpoint
+	}
 	p.APIHash = strings.TrimSpace(p.APIHash)
 	if p.APIID != 0 || p.APIHash != "" {
 		if p.APIID == 0 || p.APIHash == "" {

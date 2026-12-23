@@ -14,6 +14,7 @@ import (
 
 type Config struct {
 	UploadSettings
+	URLScraping            string
 	Mode, Address, DataDir string
 	PartSize               int64
 	UploadDC               int

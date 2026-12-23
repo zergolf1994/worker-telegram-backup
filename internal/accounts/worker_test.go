@@ -67,3 +67,36 @@ func TestCleanWorkerNeedsSetup(t *testing.T) {
 		t.Fatal("fresh setup", err)
 	}
 }
+
+func TestUpgradeWorkerScraper(t *testing.T) {
+	dir := t.TempDir()
+	db, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.Config{Mode: "local", DataDir: dir, PartSize: 500000000, DownloadThreads: 3, DownloadParallelParts: 1, DownloadMaxThreads: 9, UploadSettings: config.DefaultUploadSettings(), UploadDC: 4}
+	if err := db.SaveWorker(cfg); err != nil {
+		t.Fatal(err)
+	}
+	cfg.Version++
+	if _, err := db.Exec("ALTER TABLE worker_config DROP COLUMN url_scraping"); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	db, err = Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if got, err := db.WorkerConfig(config.Config{DataDir: dir, Mode: "local"}); err != nil || got != cfg {
+		t.Fatal("migration changed previous settings", err)
+	}
+	cfg.URLScraping = "https://worker.example/scraper"
+	if err := db.SaveWorker(cfg); err != nil {
+		t.Fatal(err)
+	}
+	cfg.Version++
+	if got, err := db.WorkerConfig(config.Config{DataDir: dir, Mode: "local"}); err != nil || got != cfg {
+		t.Fatal("lost scraper setting", err)
+	}
+}

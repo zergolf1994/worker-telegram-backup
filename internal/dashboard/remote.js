@@ -30,6 +30,8 @@
     const sending = state.mode === "telegram" ? "กำลังส่งเข้า Telegram" : "กำลังบันทึกในเครื่อง";
     const messages = {
       queued: "รอคิว", connecting: "กำลังเชื่อมต่อต้นทาง…", fetching: "กำลังรับไฟล์ชั่วคราว",
+      scraping: "กำลังอ่านข้อมูลวิดีโอจาก MissAV…", hls: "กำลังดาวน์โหลดวิดีโอ HLS",
+      merging: "กำลังรวมวิดีโอเป็น MP4…",
       uploading: confirming ? "กำลังรอยืนยันการบันทึก" : sending,
       cancelling: "กำลังยกเลิก…", done: "อัปโหลดสำเร็จ", cancelled: "ยกเลิกแล้ว", error: "อัปโหลดไม่สำเร็จ"
     };
@@ -38,11 +40,14 @@
     view.category.textContent = labels[job.channel];
     view.cancel.hidden = !!job.finishedAt || stage === "cancelling";
     view.cancel.setAttribute("aria-label", "ยกเลิกการอัปโหลด " + name);
-    view.bar.hidden = !uploading && stage !== "fetching" && stage !== "connecting";
+    view.bar.hidden = !["connecting", "fetching", "scraping", "hls", "merging", "uploading"].includes(stage);
     view.bar.setAttribute("aria-label", "ความคืบหน้า " + name);
     if (uploading) {
       view.bar.max = total;
       view.bar.value = done;
+    } else if (stage === "hls" && job.segmentCount) {
+      view.bar.max = job.segmentCount;
+      view.bar.value = job.segments || 0;
     } else view.bar.removeAttribute("value");
     view.status.textContent = messages[stage];
     const info = [];
@@ -56,8 +61,9 @@
     if (stage === "done") info.push(bytes(total), Math.ceil(total / job.partSize) + " ส่วน");
     if (stage === "queued" || stage === "connecting") info.push(bytes(job.partSize) + " ต่อส่วน");
     if (stage === "fetching") info.push("ต้นทางไม่แจ้งขนาด", bytes(done));
+    if (stage === "hls" && job.segmentCount) info.push((job.segments || 0) + " / " + job.segmentCount + " ชิ้น", bytes(done));
     if (uploading) info.push(Math.floor(done / total * 100) + "%", bytes(done) + " / " + bytes(total));
-    if (rate && !confirming && (uploading || stage === "fetching")) {
+    if (rate && !confirming && (uploading || stage === "fetching" || stage === "hls")) {
       info.push("เฉลี่ย " + bytes(rate) + "/s");
       if (uploading) info.push("เหลือประมาณ " + duration((total - done) / rate));
     }
