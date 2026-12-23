@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/netip"
@@ -25,6 +26,11 @@ import (
 )
 
 const missingFFmpeg = "ต้องติดตั้ง FFmpeg ใน PATH ของเครื่อง Worker ก่อนใช้ MissAV"
+
+func ffprobeAvailable() bool {
+	_, err := exec.LookPath("ffprobe")
+	return err == nil
+}
 
 func ffmpegAvailable() bool {
 	_, err := exec.LookPath("ffmpeg")
@@ -290,12 +296,30 @@ func (d *Server) transferMissAV(req *http.Request, channel string, partSize int6
 			return fail(502, err.Error())
 		}
 	}
-	p.event = remoteEvent{Stage: "merging", Name: name}
-	if p.report() != nil {
-		return fail(502, "การโอนถูกยกเลิก")
+	p.event = remoteEvent{Name: name}
+	if err := remuxHLS(ctx, dir, tracks, p); err != nil {
+		if errors.Is(err, context.Canceled) || ctx.Err() != nil {
+			return fail(502, "การโอนถูกยกเลิก")
+		}
+		log.Printf("MissAV MP4 failed · %v", err)
+		code := 422
+		if errors.Is(err, errHLSDisk) {
+			code = 507
+		} else if errors.Is(err, errMediaTool) {
+			code = 503
+		}
+		return fail(code, "รวม MP4 ไม่สำเร็จ · "+err.Error())
 	}
-	if err := remuxHLS(ctx, dir, tracks); err != nil {
-		return fail(422, "รวม MP4 ไม่สำเร็จ ตรวจสอบ FFmpeg รูปแบบวิดีโอ และพื้นที่ว่างของ Worker")
+	// Free HLS inputs before the Telegram uploader stages its own parts.
+	for i, track := range tracks {
+		if track.fmp4 {
+			os.Remove(filepath.Join(dir, trackName(i)))
+			continue
+		}
+		for j := range track.segments {
+			os.Remove(filepath.Join(dir, pieceName(i, j)))
+		}
+		os.Remove(filepath.Join(dir, listName(i)))
 	}
 	src, err := os.Open(filepath.Join(dir, "video.mp4"))
 	if err != nil {

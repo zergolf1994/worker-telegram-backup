@@ -16,12 +16,14 @@ var errHLSPlaylist = errors.New("เพลย์ลิสต์ HLS ไม่ส
 type hlsSegment struct {
 	url            *url.URL
 	offset, length int64
+	seconds        float64
 }
 
 type hlsPlaylist struct {
 	video, audio *url.URL
 	segments     []hlsSegment
 	fmp4         bool
+	duration     float64
 }
 
 // A quoted attribute may include commas, for example CODECS or a signed URI.
@@ -100,6 +102,7 @@ func parseHLS(base *url.URL, body []byte) (hlsPlaylist, error) {
 	var bestPixels, bestBandwidth int64
 	var audioGroup, span string
 	var media, end bool
+	var seconds float64
 	audios := map[string]string{}
 	lines := strings.Split(strings.TrimSpace(strings.TrimPrefix(string(body), "\ufeff")), "\n")
 	if len(lines) > 250000 || strings.TrimSpace(lines[0]) != "#EXTM3U" {
@@ -144,6 +147,12 @@ func parseHLS(base *url.URL, body []byte) (hlsPlaylist, error) {
 			if media || end {
 				return p, errHLSPlaylist
 			}
+			value, _, _ := strings.Cut(rest, ",")
+			duration, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
+			if err != nil || math.IsNaN(duration) || math.IsInf(duration, 0) || duration <= 0 || duration > 86400 {
+				return p, errHLSPlaylist
+			}
+			seconds = duration
 			media = true
 		case "#EXT-X-GAP", "#EXT-X-I-FRAMES-ONLY", "#EXT-X-PART":
 			return p, errHLSPlaylist
@@ -174,6 +183,8 @@ func parseHLS(base *url.URL, body []byte) (hlsPlaylist, error) {
 				if err := p.appendSegment(base, s, span); err != nil {
 					return p, err
 				}
+				p.segments[len(p.segments)-1].seconds = seconds
+				p.duration += seconds
 				span, media = "", false
 			}
 		}

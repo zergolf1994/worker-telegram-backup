@@ -7,7 +7,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -110,33 +109,38 @@ func fetchSegment(ctx context.Context, c *http.Client, s hlsSegment, name string
 	return err
 }
 
-func trackName(i int) string { return fmt.Sprintf("track-%d.bin", i) }
+func trackName(i int) string             { return fmt.Sprintf("track-%d.bin", i) }
+func pieceName(track, number int) string { return fmt.Sprintf("piece-%d-%05d.ts", track, number) }
+func listName(track int) string          { return fmt.Sprintf("list-%d.ffconcat", track) }
 
-// Limit temporary storage and open descriptors to one batch. Append in
-// playlist order, irrespective of the order in which requests finish.
+// Standalone TS/AAC segments must remain independent inputs. Fragmented
+// MP4 media fragments instead share one initialization section (EXT-X-MAP).
 func downloadTrack(ctx context.Context, c *http.Client, dir string, index int, p hlsPlaylist, progress *remoteProgress, limit int64) (result error) {
-	out, err := os.Create(filepath.Join(dir, trackName(index)))
-	if err != nil {
-		return errHLSDisk
-	}
-	defer func() {
-		if err := out.Close(); err != nil && result == nil {
-			result = errHLSDisk
+	var out *os.File
+	if p.fmp4 {
+		f, err := os.Create(filepath.Join(dir, trackName(index)))
+		if err != nil {
+			return errHLSDisk
 		}
-	}()
+		out = f
+		defer func() {
+			if err := out.Close(); err != nil && result == nil {
+				result = errHLSDisk
+			}
+		}()
+	}
 	const batch = 4
 	for start := 0; start < len(p.segments); start += batch {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 		group, groupCtx := errgroup.WithContext(ctx)
-		var names []string
-		for i := start; i < min(start+batch, len(p.segments)); i++ {
-			name := filepath.Join(dir, fmt.Sprintf("piece-%d", i))
-			names = append(names, name)
+		end := min(start+batch, len(p.segments))
+		remaining := limit - progress.event.Done
+		for i := start; i < end; i++ {
 			group.Go(func() error {
-				err := fetchSegment(groupCtx, c, p.segments[i], name, min(int64(256<<20), limit-progress.event.Done))
-				if err != nil {
+				name := filepath.Join(dir, pieceName(index, i))
+				if err := fetchSegment(groupCtx, c, p.segments[i], name, min(int64(256<<20), remaining)); err != nil {
 					return fmt.Errorf("ดาวน์โหลดชิ้นที่ %d ไม่สำเร็จ (%w)", i+1, err)
 				}
 				return nil
@@ -145,23 +149,30 @@ func downloadTrack(ctx context.Context, c *http.Client, dir string, index int, p
 		if err := group.Wait(); err != nil {
 			return err
 		}
-		for _, name := range names {
+		for i := start; i < end; i++ {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			f, err := os.Open(name)
+			name := filepath.Join(dir, pieceName(index, i))
+			info, err := os.Stat(name)
 			if err != nil {
 				return errHLSDisk
 			}
-			n, err := io.Copy(out, io.LimitReader(f, limit-progress.event.Done+1))
-			f.Close()
-			if err != nil || os.Remove(name) != nil {
-				return errHLSDisk
-			}
-			progress.event.Done += n
-			if progress.event.Done > limit {
+			if info.Size() > limit-progress.event.Done {
 				return errHLSSize
 			}
+			if out != nil {
+				f, err := os.Open(name)
+				if err != nil {
+					return errHLSDisk
+				}
+				n, err := io.Copy(out, f)
+				f.Close()
+				if err != nil || n != info.Size() || os.Remove(name) != nil {
+					return errHLSDisk
+				}
+			}
+			progress.event.Done += info.Size()
 			progress.event.Segments++
 		}
 		if progress.event.Segments == progress.event.SegmentCount || time.Since(progress.last) > 350*time.Millisecond {
@@ -169,37 +180,6 @@ func downloadTrack(ctx context.Context, c *http.Client, dir string, index int, p
 				return context.Canceled
 			}
 		}
-	}
-	return nil
-}
-
-// Never give FFmpeg a remote URL, a playlist or an upstream filename.
-// Force local binary demuxers and copy the streams without re-encoding.
-func remuxHLS(ctx context.Context, dir string, tracks []hlsPlaylist) error {
-	args := []string{"-nostdin", "-hide_banner", "-loglevel", "error", "-xerror"}
-	for i, t := range tracks {
-		format := "mpegts"
-		if t.fmp4 {
-			format = "mov"
-		} else if i > 0 && strings.HasSuffix(strings.ToLower(t.segments[0].url.Path), ".aac") {
-			format = "aac"
-		}
-		args = append(args, "-protocol_whitelist", "file", "-f", format, "-i", trackName(i))
-	}
-	args = append(args, "-map", "0:v:0")
-	if len(tracks) > 1 {
-		args = append(args, "-map", "1:a:0")
-	} else {
-		args = append(args, "-map", "0:a:0?")
-	}
-	args = append(args, "-c", "copy", "-map_metadata", "-1", "-movflags", "+faststart", "-f", "mp4", "video.mp4")
-	cmd := exec.CommandContext(ctx, "ffmpeg", args...)
-	cmd.Dir = dir
-	if err := cmd.Run(); err != nil {
-		return err
-	}
-	for i := range tracks {
-		os.Remove(filepath.Join(dir, trackName(i)))
 	}
 	return nil
 }

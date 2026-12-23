@@ -32,6 +32,8 @@
       queued: "รอคิว", connecting: "กำลังเชื่อมต่อต้นทาง…", fetching: "กำลังรับไฟล์ชั่วคราว",
       scraping: "กำลังอ่านข้อมูลวิดีโอจาก MissAV…", hls: "กำลังดาวน์โหลดวิดีโอ HLS",
       merging: "กำลังรวมวิดีโอเป็น MP4…",
+      reencoding: "กำลังเข้ารหัสใหม่เป็น H.264/AAC หลังรวมแบบเดิมไม่สำเร็จ…",
+      verifying: "กำลังตรวจภาพ เสียง และความยาว MP4…",
       uploading: confirming ? "กำลังรอยืนยันการบันทึก" : sending,
       cancelling: "กำลังยกเลิก…", done: "อัปโหลดสำเร็จ", cancelled: "ยกเลิกแล้ว", error: "อัปโหลดไม่สำเร็จ"
     };
@@ -40,7 +42,7 @@
     view.category.textContent = labels[job.channel];
     view.cancel.hidden = !!job.finishedAt || stage === "cancelling";
     view.cancel.setAttribute("aria-label", "ยกเลิกการอัปโหลด " + name);
-    view.bar.hidden = !["connecting", "fetching", "scraping", "hls", "merging", "uploading"].includes(stage);
+    view.bar.hidden = !["connecting", "fetching", "scraping", "hls", "merging", "reencoding", "verifying", "uploading"].includes(stage);
     view.bar.setAttribute("aria-label", "ความคืบหน้า " + name);
     if (uploading) {
       view.bar.max = total;
@@ -58,6 +60,7 @@
       view.detail.classList.toggle("mismatch", job.uploadDC > 0 && ids.some(id => id !== job.uploadDC));
     }
     if (job.error) info.push(job.error);
+    if (job.reencoded && (uploading || stage === "done" || stage === "verifying")) info.push("เข้ารหัสใหม่ H.264/AAC");
     if (stage === "done") info.push(bytes(total), Math.ceil(total / job.partSize) + " ส่วน");
     if (stage === "queued" || stage === "connecting") info.push(bytes(job.partSize) + " ต่อส่วน");
     if (stage === "fetching") info.push("ต้นทางไม่แจ้งขนาด", bytes(done));

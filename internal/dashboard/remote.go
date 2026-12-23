@@ -25,6 +25,7 @@ type remoteRequest struct {
 }
 
 type remoteEvent struct {
+	Reencoded    bool         `json:"reencoded,omitempty"`
 	Segments     int          `json:"segments,omitempty"`
 	SegmentCount int          `json:"segmentCount,omitempty"`
 	Stage        string       `json:"stage"`
@@ -100,6 +101,10 @@ func (d *Server) remoteUpload(w http.ResponseWriter, r *http.Request) {
 		}
 		if !ffmpegAvailable() {
 			fail(503, missingFFmpeg)
+			return
+		}
+		if !ffprobeAvailable() {
+			fail(503, "ต้องติดตั้ง ffprobe ใน PATH ของเครื่อง Worker เพื่อตรวจวิดีโอ MissAV")
 			return
 		}
 	}
@@ -230,7 +235,7 @@ func (d *Server) uploadRemoteSource(req *http.Request, channel string, partSize 
 	if req.Context().Err() != nil {
 		return fail(502, "การโอนถูกยกเลิก")
 	}
-	progress.event = remoteEvent{Stage: "uploading", Name: name, Total: size}
+	progress.event = remoteEvent{Stage: "uploading", Name: name, Total: size, Reencoded: progress.event.Reencoded}
 	if progress.report() != nil {
 		return fail(502, "การโอนถูกยกเลิก")
 	}

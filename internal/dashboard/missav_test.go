@@ -224,8 +224,9 @@ func TestHLSTracksAndOrder(t *testing.T) {
 	if err := downloadTrack(ctx, d.remote, dir, 0, tracks[0], &p, 30); err != nil {
 		t.Fatal(err)
 	}
-	b, err := os.ReadFile(filepath.Join(dir, trackName(0)))
-	if err != nil || string(b) != "firstsecond" || p.event.Segments != 2 || p.event.Done != 11 {
-		t.Fatal(err, string(b), p.event)
+	a := readPiece(t, dir, pieceName(0, 0))
+	b := readPiece(t, dir, pieceName(0, 1))
+	if string(a) != "first" || string(b) != "second" || p.event.Segments != 2 || p.event.Done != 11 {
+		t.Fatal(string(a), string(b), p.event)
 	}
 }

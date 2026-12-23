@@ -102,7 +102,7 @@ func (d *Server) applyConfig(c config.Config, persist bool) error {
 func publicConfig(c config.Config) map[string]any {
 	c.UploadSettings = c.UploadSettings.Effective()
 	return map[string]any{
-		"urlScraping": c.URLScraping, "hasFFmpeg": ffmpegAvailable(),
+		"urlScraping": c.URLScraping, "hasFFmpeg": ffmpegAvailable(), "hasFFprobe": ffprobeAvailable(),
 		"mode": c.Mode, "version": c.Version, "ready": c.Ready(), "hasApp": c.APIID > 0 && c.APIHash != "", "hasPhone": c.Phone != "",
 		"uploadThreads": c.UploadThreads, "uploadConnections": c.UploadConnections, "uploadParallelParts": c.UploadParallelParts, "uploadMaxThreads": c.UploadMaxThreads,
 		"uploadDC": c.UploadDC, "uploadMediaOnly": c.UploadMediaOnly,

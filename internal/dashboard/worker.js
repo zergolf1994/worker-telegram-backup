@@ -50,9 +50,10 @@
     form.reset();
     error.hidden = true;
     byId("setting-scraper").value = config.urlScraping || "";
-    byId("scraper-note").textContent = config.hasFFmpeg
-      ? "รองรับ HTTP และ HTTPS · Worker เติม /scraper ให้อัตโนมัติ และใช้ FFmpeg รวมวิดีโอเป็น MP4 เว้นว่างเพื่อปิด"
-      : "ยังไม่พบ FFmpeg ใน PATH ของ Worker ติดตั้งก่อนใช้ MissAV ลิงก์ไฟล์โดยตรงยังใช้ได้";
+    const missingTool = !config.hasFFmpeg ? "FFmpeg" : config.hasFFprobe === false ? "ffprobe" : "";
+    byId("scraper-note").textContent = missingTool
+      ? "ยังไม่พบ " + missingTool + " ใน PATH ของ Worker ติดตั้งก่อนใช้ MissAV ลิงก์ไฟล์โดยตรงยังใช้ได้"
+      : "รองรับ HTTP และ HTTPS · Worker เติม /scraper ให้อัตโนมัติ และใช้ FFmpeg รวมวิดีโอเป็น MP4 เว้นว่างเพื่อปิด";
     byId("worker-upload-route").hidden = config.mode !== "telegram";
     dc.value = config.uploadMediaOnly ? "media4" : String(config.uploadDC || 0);
     showRouteNote();

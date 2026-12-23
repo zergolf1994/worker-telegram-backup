@@ -17,6 +17,7 @@ import (
 const maxRemoteJobs = 20
 
 type remoteStatus struct {
+	Reencoded    bool   `json:"reencoded,omitempty"`
 	Segments     int    `json:"segments,omitempty"`
 	SegmentCount int    `json:"segmentCount,omitempty"`
 	ID           string `json:"id"`
@@ -113,6 +114,7 @@ func (d *Server) runRemoteJobs() {
 			job.status.Stage, job.status.Name = e.Stage, e.Name
 			job.status.Done, job.status.Total = e.Done, e.Total
 			job.status.Segments, job.status.SegmentCount = e.Segments, e.SegmentCount
+			job.status.Reencoded = e.Reencoded
 			return nil
 		}}
 		var fileID, problem string

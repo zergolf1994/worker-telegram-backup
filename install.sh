@@ -29,11 +29,11 @@ fail() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 usage() {
     cat <<'HELP'
 worker-telegram-backup installer for Linux with systemd
-  sudo bash install.sh [--public|--private] [--port 8896] [--mode telegram|local] [--version v0.0.5] [--skip-ffmpeg]
+  sudo bash install.sh [--public|--private] [--port 8896] [--mode telegram|local] [--version v0.0.6] [--skip-ffmpeg]
   sudo bash install.sh --uninstall
 
 By default, download the latest GitHub Release. Re-run to update.
-If missing, try to install FFmpeg for MissAV via apt-get, dnf or yum.
+If missing, try to install FFmpeg and ffprobe for MissAV via apt-get, dnf or yum.
   --public       Listen on all IPv4 interfaces without a password (testing only)
   --private      Listen on 127.0.0.1 only (default on fresh installations)
   --port PORT    Dashboard TCP port (default 8896)
@@ -220,9 +220,13 @@ download() {
 
 # FFmpeg is only needed for MissAV. Keep normal backups available if the
 # distribution has no FFmpeg package or its package repository is offline.
+media_tools_available() {
+    command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null
+}
+
 ensure_ffmpeg() {
-    if $skip_ffmpeg || command -v ffmpeg >/dev/null; then return 0; fi
-    echo 'MissAV requires FFmpeg. Checking the system package manager...'
+    if $skip_ffmpeg || media_tools_available; then return 0; fi
+    echo 'MissAV requires FFmpeg and ffprobe. Checking the system package manager...'
     # Do not pass the installer's restrictive umask or piped input to packages.
     if (
         umask 022
@@ -236,10 +240,10 @@ ensure_ffmpeg() {
         else
             exit 1
         fi
-    ) </dev/null && command -v ffmpeg >/dev/null; then
-        echo 'FFmpeg installed for MissAV.'
+    ) </dev/null && media_tools_available; then
+        echo 'FFmpeg and ffprobe installed for MissAV.'
     else
-        echo 'WARNING: MissAV unavailable. Install ffmpeg in /usr/bin or /usr/local/bin. Other backups can still run.' >&2
+        echo 'WARNING: MissAV unavailable. Install ffmpeg and ffprobe in /usr/bin or /usr/local/bin. Other backups can still run.' >&2
     fi
 }
 
